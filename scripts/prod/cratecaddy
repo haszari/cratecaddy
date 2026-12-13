@@ -12,7 +12,7 @@ set -e
 #   logs                                 Tail API log file
 #   version                              Show status and version (alias of status)
 #   import [prod|dev] [apple|djay] <file>  Import music metadata
-#   schedule-apple-import on|off|status|run-now  Daily Apple Music import
+#   schedule-apple-import on|off|status|run-now [--dev]  Daily Apple Music import
 #   backfill-import-state [dev|prod]     One-off: set lastImportedAt on old Songs
 #   publish [options]                    Publish the static site (needs the checkout)
 #   rebuild-prod [--source <dir>]        Build from the checkout, install, restart
@@ -705,7 +705,7 @@ PY
         exec "$IMPORT_SCRIPT" "$@"
         ;;
       *)
-        echo "Usage: cratecaddy schedule-apple-import on|off|status|run-now" >&2
+        echo "Usage: cratecaddy schedule-apple-import on|off|status|run-now [--dev]" >&2
         exit 1
         ;;
     esac
@@ -723,7 +723,7 @@ PY
     echo "  logs              Tail API log file"
     echo "  import <path>     Import from Apple Music XML (default)"
     echo "  import djay <csv> Import from djay Pro CSV export"
-    echo "  schedule-apple-import on|off|status|run-now  Daily Apple Music import"
+    echo "  schedule-apple-import on|off|status|run-now [--dev]  Daily Apple Music import"
     echo "  backfill-import-state [dev|prod]  Set lastImportedAt on Songs from before dirty tracking"
     echo "  rebuild-prod      Build from the checkout, install and restart"
     echo "  publish           Build the static site (add --publish-to-github to deploy)"

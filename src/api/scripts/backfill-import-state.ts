@@ -18,8 +18,11 @@ async function backfill(): Promise<void> {
   await mongoose.connect(config.mongoUri);
   console.log(`Connected to MongoDB: ${config.mongoUri}`);
 
+  // Only untouched Songs: a Song already edited under the new code has
+  // lastEditedAt, and stamping lastImportedAt = updatedAt would wrongly clear
+  // its dirty state.
   const result = await Song.updateMany(
-    { lastImportedAt: { $exists: false } },
+    { lastImportedAt: { $exists: false }, lastEditedAt: { $exists: false } },
     [{ $set: { lastImportedAt: '$updatedAt' } }],
   );
 

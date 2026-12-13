@@ -24,7 +24,13 @@ KEEP_EXPORTS="${APPLE_IMPORT_KEEP:-7}"
 WAIT_MINUTES="${APPLE_IMPORT_WAIT_MINUTES:-15}"
 
 VERIFY_ONLY=0
-[ "${1:-}" = "--verify" ] && VERIFY_ONLY=1
+IMPORT_ENV="prod"
+for arg in "$@"; do
+  case "$arg" in
+    --verify) VERIFY_ONLY=1 ;;
+    --dev) IMPORT_ENV="dev" ;;
+  esac
+done
 
 mkdir -p "$IMPORT_DIR"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -178,8 +184,8 @@ if [ "$VERIFY_ONLY" = 1 ]; then
 fi
 
 write_state "running" "importing"
-log "Importing the exported library"
-IMPORT_OUTPUT="$("$CLI" import prod apple "$LIBRARY_FILE" 2>&1)"
+log "Importing the exported library into $IMPORT_ENV"
+IMPORT_OUTPUT="$("$CLI" import "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1)"
 IMPORT_STATUS=$?
 printf '%s\n' "$IMPORT_OUTPUT" >> "$LOG_FILE"
 

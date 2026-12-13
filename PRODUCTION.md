@@ -117,6 +117,14 @@ cratecaddy schedule-apple-import run-now
 cratecaddy schedule-apple-import off
 ```
 
+To test the full export→import job against the **dev** database without enabling the schedule:
+
+```bash
+cratecaddy schedule-apple-import run-now --dev
+```
+
+This uses the installed job, export file, log and lock, but targets the dev port/database. The scheduled plist always targets prod.
+
 ## Customisation
 
 All values are optional — defaults work as-is. Override by creating `~/.cratecaddy/config.env`:
