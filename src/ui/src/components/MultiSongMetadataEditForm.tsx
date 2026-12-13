@@ -1,6 +1,6 @@
 import { useState, useMemo, useCallback } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { updateSongsBatch, fetchGenreStats, writeToAppleMusicBatch } from '@data';
+import { updateSongsBatch, fetchGenreStats } from '@data';
 import { decomposeGenres } from '../hooks/useGenreDecomposition';
 import { musicalKeyToCamelot, camelotToMusicalKey } from '@cratecaddy-api/musicalKey';
 import type { Song } from '../types';
@@ -100,11 +100,6 @@ export default function MultiSongMetadataEditForm({ songs, onDirtyChange }: Mult
   const [dirtyFields, setDirtyFields] = useState<Set<ScalarField>>(new Set());
   const [statusMsg, setStatusMsg] = useState('');
   const [saveIsError, setSaveIsError] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
-  const [exportMsg, setExportMsg] = useState('');
-  const [exportIsError, setExportIsError] = useState(false);
-  const [hasSavedBefore, setHasSavedBefore] = useState(false);
-  const [exportResults, setExportResults] = useState<Map<string, { success: boolean; message: string }>>(new Map());
 
   const hasChanges = dirtyFields.size > 0
     || addGenres.length > 0 || removeGenres.length > 0
@@ -148,7 +143,6 @@ export default function MultiSongMetadataEditForm({ songs, onDirtyChange }: Mult
     },
     onSuccess: () => {
       onDirtyChange?.(false);
-      setHasSavedBefore(true);
       queryClient.invalidateQueries({ queryKey: ['songs'] });
       setStatusMsg(`${songs.length} song${songs.length > 1 ? 's' : ''} updated`);
       setSaveIsError(false);
@@ -237,41 +231,7 @@ export default function MultiSongMetadataEditForm({ songs, onDirtyChange }: Mult
     setDirtyFields(new Set());
     setStatusMsg('');
     setSaveIsError(false);
-    setExportMsg('');
-    setExportIsError(false);
   }, [onDirtyChange]);
-
-  const handleExportBatch = useCallback(async () => {
-    setIsExporting(true);
-    onDirtyChange?.(true);
-    try {
-      const { results } = await writeToAppleMusicBatch(songs.map(s => s._id!));
-      setExportResults(prev => {
-        const next = new Map(prev);
-        for (const r of results) {
-          next.set(r.id, { success: r.success, message: r.message });
-        }
-        return next;
-      });
-      const errors = results.filter(r => !r.success);
-      if (errors.length === 0) {
-        setExportMsg(`Written to ${results.length} song${results.length > 1 ? 's' : ''} in Apple Music`);
-        setExportIsError(false);
-      } else {
-        const ok = results.length - errors.length;
-        setExportMsg(ok > 0
-          ? `Written to ${ok}/${results.length} songs. ${errors.length} failed: ${errors[0].message}`
-          : `${errors.length} song(s) failed: ${errors[0].message}`);
-        setExportIsError(ok === 0);
-      }
-    } catch (err) {
-      setExportMsg(err instanceof Error ? err.message : 'Write to Apple Music failed');
-      setExportIsError(true);
-    } finally {
-      setIsExporting(false);
-      onDirtyChange?.(false);
-    }
-  }, [songs, onDirtyChange]);
 
   const { data: allGenreStats } = useQuery({
     queryKey: ['genres', 'stats'],
@@ -301,28 +261,15 @@ export default function MultiSongMetadataEditForm({ songs, onDirtyChange }: Mult
   const displayKeyMinor = dirtyFields.has('key') ? keyMinor : commonInit.keyMinor;
   const displayRating = dirtyFields.has('rating') ? rating : commonInit.rating;
 
-  const statusMode: 'idle' | 'saving' | 'exporting' | 'save-result' | 'export-result' = (() => {
-    if (isExporting) return 'exporting';
+  const statusMode: 'idle' | 'saving' | 'save-result' = (() => {
     if (saveMutation.isPending) return 'saving';
     if (statusMsg) return 'save-result';
-    if (exportMsg) return 'export-result';
     return 'idle';
   })();
 
-  const statusText = statusMode === 'exporting'
-    ? 'Writing to Apple Music…'
-    : statusMode === 'saving'
-      ? 'Saving changes…'
-      : statusMode === 'save-result'
-        ? statusMsg
-        : statusMode === 'export-result'
-          ? exportMsg
-          : '';
-
-  const statusIsError = (statusMode === 'save-result' && saveIsError)
-    || (statusMode === 'export-result' && exportIsError);
-
-  const statusSpinner = statusMode === 'saving' || statusMode === 'exporting';
+  const statusText = statusMode === 'saving' ? 'Saving changes…' : statusMsg;
+  const statusIsError = statusMode === 'save-result' && saveIsError;
+  const statusSpinner = statusMode === 'saving';
 
   return (
     <Box className="MultiSongMetadataEditForm">
@@ -567,7 +514,7 @@ export default function MultiSongMetadataEditForm({ songs, onDirtyChange }: Mult
       <Box className="MultiSongMetadataEditForm-actions">
         <button
           className="MultiSongMetadataEditForm-save"
-          disabled={!hasChanges || saveMutation.isPending || isExporting}
+          disabled={!hasChanges || saveMutation.isPending}
           onClick={() => saveMutation.mutate()}
         >
           {saveMutation.isPending ? (
@@ -578,27 +525,15 @@ export default function MultiSongMetadataEditForm({ songs, onDirtyChange }: Mult
         </button>
         <button
           className="MultiSongMetadataEditForm-cancel"
-          disabled={!hasChanges || saveMutation.isPending || isExporting}
+          disabled={!hasChanges || saveMutation.isPending}
           onClick={handleCancel}
         >
           Cancel
         </button>
-        <span className="MultiSongMetadataEditForm-actions-gap" />
-        <button
-          className="MultiSongMetadataEditForm-export"
-          disabled={!hasSavedBefore || hasChanges || saveMutation.isPending || isExporting}
-          onClick={handleExportBatch}
-        >
-          {isExporting ? (
-            <><Loader2 className="MultiSongMetadataEditForm-spinner" size={14} /> Writing…</>
-          ) : (
-            'Save to Apple Music'
-          )}
-        </button>
         <span className={`MultiSongMetadataEditForm-status${
           statusSpinner
             ? ' MultiSongMetadataEditForm-status--visible'
-            : statusMode === 'save-result' || statusMode === 'export-result'
+            : statusMode === 'save-result'
               ? ` MultiSongMetadataEditForm-status--result${statusIsError ? ' MultiSongMetadataEditForm-status--error' : ''}`
               : ''
         }`}>
@@ -610,14 +545,6 @@ export default function MultiSongMetadataEditForm({ songs, onDirtyChange }: Mult
       <Box className="MultiSongMetadataEditForm-song-list">
         {songs.map(s => (
           <div key={s._id} className="MultiSongMetadataEditForm-song-item">
-            {s._id && exportResults.has(s._id) ? (
-              <span
-                className={`MultiSongMetadataEditForm-song-export-status--${exportResults.get(s._id)!.success ? 'success' : 'error'}`}
-                title={exportResults.get(s._id)!.message}
-              >
-                {exportResults.get(s._id)!.success ? '\u2713' : '\u2717'}
-              </span>
-            ) : null}
             {s.artist} — {s.title}
           </div>
         ))}

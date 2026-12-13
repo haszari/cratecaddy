@@ -14,6 +14,7 @@ export interface ExportSongResult {
   success: boolean;
   message: string;
   targets: ExportTargetResult[];
+  errorCode?: 'timeout' | 'musicUnavailable' | 'permissionDenied';
 }
 
 const TIMEOUT_MS = 30_000;
@@ -145,19 +146,56 @@ on run argv
 end run
 `;
 
-function runScript(args: string[]): Promise<{ ok: boolean; stdout: string; error?: string }> {
+export async function preflightAppleMusic(): Promise<{
+  ok: boolean;
+  errorCode?: 'musicUnavailable' | 'permissionDenied';
+  message?: string;
+}> {
+  return new Promise((resolve) => {
+    execFile(
+      '/usr/bin/osascript',
+      ['-e', 'tell application "Music" to get version'],
+      { timeout: 10_000 },
+      (error, _stdout, stderr) => {
+        if (!error) {
+          resolve({ ok: true });
+          return;
+        }
+        const detail = `${error.message} ${stderr ?? ''}`;
+        const permissionDenied = /not authori[sz]ed|-1743/i.test(detail);
+        resolve({
+          ok: false,
+          errorCode: permissionDenied ? 'permissionDenied' : 'musicUnavailable',
+          message: permissionDenied
+            ? 'CrateCaddy is not allowed to control Music. Grant Automation access in System Settings.'
+            : 'The Music app did not respond.',
+        });
+      },
+    );
+  });
+}
+
+function runScript(args: string[]): Promise<{
+  ok: boolean;
+  stdout: string;
+  error?: string;
+  errorCode?: 'timeout' | 'musicUnavailable' | 'permissionDenied';
+}> {
   return new Promise((resolve) => {
     execFile(
       '/usr/bin/osascript',
       ['-e', EXPORT_SCRIPT, ...args],
       { timeout: TIMEOUT_MS, maxBuffer: 1024 * 1024 },
-      (error, stdout) => {
+      (error, stdout, stderr) => {
         if (error) {
           const timedOut = (error as NodeJS.ErrnoException & { killed?: boolean }).killed;
+          const detail = `${error.message} ${stderr ?? ''}`;
+          const permissionDenied = /not authori[sz]ed|-1743/i.test(detail);
           resolve({
             ok: false,
             stdout: stdout?.trim() ?? '',
             error: timedOut ? 'Timed out after 30s' : error.message,
+            errorCode: timedOut ? 'timeout' : permissionDenied ? 'permissionDenied' : 'musicUnavailable',
           });
           return;
         }
@@ -230,6 +268,7 @@ export async function exportSongToAppleMusic(song: ISong): Promise<ExportSongRes
     return {
       success: false,
       message: run.error ?? 'Apple Music did not respond',
+      errorCode: run.errorCode,
       targets: targetIds.map((appleMusicId) => ({ appleMusicId, status: 'writeFailed' })),
     };
   }

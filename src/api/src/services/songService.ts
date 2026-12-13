@@ -355,30 +355,6 @@ export class SongService {
     return await HistoryEntry.find({ songId }).sort({ dateEdited: -1 });
   }
 
-  async writeToAppleMusic(songId: string): Promise<{ success: boolean; message: string }> {
-    const song = await Song.findById(songId);
-    if (!song) {
-      console.error(`[writeToAppleMusic] Song not found: ${songId}`);
-      return { success: false, message: 'Song not found' };
-    }
-
-    const { exportSongToAppleMusic: runExport } = await import('./appleMusicExport.js');
-    const result = await runExport(song);
-    if (!result.success) {
-      console.error(`[writeToAppleMusic] ${song.artist} - ${song.title}: ${result.message}`);
-    }
-    return result;
-  }
-
-  async writeToAppleMusicBatch(ids: string[]): Promise<{ results: { id: string; success: boolean; message: string }[] }> {
-    const results: { id: string; success: boolean; message: string }[] = [];
-    for (const id of ids) {
-      const result = await this.writeToAppleMusic(id);
-      results.push({ id, ...result });
-    }
-    return { results };
-  }
-
   async createSong(data: Partial<ISong>): Promise<ISong> {
     const song = new Song(data);
     return await song.save();

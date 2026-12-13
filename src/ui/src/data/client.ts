@@ -2,7 +2,14 @@
  * API data source. The static static site build swaps this module for `snapshotClient`
  * via the `@data` alias, so hooks and pages never know which one is running.
  */
-import type { Song, PaginatedResponse } from '../types';
+import type {
+  Song,
+  PaginatedResponse,
+  PendingExportSong,
+  ExportSession,
+  ExportSessionDetail,
+  ExportStatus,
+} from '../types';
 import { FILTER_PARAM_KEYS, PAGINATION_PARAM_KEYS } from '@cratecaddy-api/apiParams';
 import type { ApiSongParams, ApiGenreStatsParams } from '@cratecaddy-api/apiParams';
 
@@ -57,31 +64,51 @@ export async function updateSongMetadata(
   return response.json();
 }
 
-export async function writeToAppleMusic(id: string): Promise<{ success: boolean; message: string }> {
-  const response = await fetch(`${API_URL}/api/songs/write-to-apple-music/${id}`, {
-    method: 'POST',
-  });
-
-  if (!response.ok) {
-    const body = await response.json();
-    throw new Error(body.error ?? body.message ?? 'Failed to write to Apple Music');
-  }
-
+export async function fetchExportStatus(): Promise<ExportStatus> {
+  const response = await fetch(`${API_URL}/api/exports/status`);
+  if (!response.ok) throw new Error(`Failed to read export status: ${response.statusText}`);
   return response.json();
 }
 
-export async function writeToAppleMusicBatch(ids: string[]): Promise<{ results: { id: string; success: boolean; message: string }[] }> {
-  const response = await fetch(`${API_URL}/api/songs/write-to-apple-music`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids }),
-  });
-
+export async function startExport(): Promise<{ started: boolean; session: ExportSession | null }> {
+  const response = await fetch(`${API_URL}/api/exports/start`, { method: 'POST' });
   if (!response.ok) {
     const body = await response.json();
-    throw new Error(body.error ?? body.message ?? 'Failed to write to Apple Music');
+    throw new Error(body.error ?? 'Failed to start export');
   }
+  return response.json();
+}
 
+export async function stopExport(): Promise<{ session: ExportSession | null }> {
+  const response = await fetch(`${API_URL}/api/exports/stop`, { method: 'POST' });
+  if (!response.ok) {
+    const body = await response.json();
+    throw new Error(body.error ?? 'Failed to stop export');
+  }
+  return response.json();
+}
+
+export async function fetchPendingExports(
+  page: number,
+  limit = 100,
+): Promise<PaginatedResponse<PendingExportSong>> {
+  const response = await fetch(`${API_URL}/api/exports/pending?page=${page}&limit=${limit}`);
+  if (!response.ok) throw new Error(`Failed to read pending exports: ${response.statusText}`);
+  return response.json();
+}
+
+export async function fetchExportSessions(
+  page: number,
+  limit = 20,
+): Promise<PaginatedResponse<ExportSession>> {
+  const response = await fetch(`${API_URL}/api/exports/sessions?page=${page}&limit=${limit}`);
+  if (!response.ok) throw new Error(`Failed to read export history: ${response.statusText}`);
+  return response.json();
+}
+
+export async function fetchExportSession(id: string): Promise<ExportSessionDetail> {
+  const response = await fetch(`${API_URL}/api/exports/sessions/${id}`);
+  if (!response.ok) throw new Error(`Failed to read export session: ${response.statusText}`);
   return response.json();
 }
 
@@ -107,6 +134,8 @@ export interface HistoryEntry {
     favorite?: 'starred' | 'normal' | 'disliked';
   };
   diff: SnapshotDiff[];
+  exportSessionIds?: string[];
+  exportSessions?: { _id: string; startedAt?: string }[];
   importMeta?: Record<string, unknown>;
 }
 

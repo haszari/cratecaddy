@@ -86,6 +86,7 @@ export default function Home() {
         onShuffleToggle={toggleShuffle}
         onShuffleReseed={reshuffle}
         favouriteMode="nav"
+        bulkExportHref="/bulk-export-to-apple-music"
         search={filters.search}
         onSearchChange={setSearch}
       />

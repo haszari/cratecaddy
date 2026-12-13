@@ -7,8 +7,10 @@ import { fileURLToPath } from 'url';
 import { connectDB } from './config/database.js';
 import { config } from './config/env.js';
 import songRoutes from './routes/songs.js';
+import exportRoutes from './routes/exports.js';
 import { Song } from './models/Song.js';
 import versionRoutes from './routes/version.js';
+import { exportService } from './services/exportService.js';
 
 // The API package is ESM ("type": "module"), so `__dirname` is not defined at
 // runtime. Derive it from import.meta.url (same pattern as
@@ -23,11 +25,12 @@ app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Connect to MongoDB
-connectDB();
+// Connect to MongoDB, then repair any export session left running by a restart.
+void connectDB().then(() => exportService.recoverInterruptedSessions());
 
 // Routes
 app.use('/api/songs', songRoutes);
+app.use('/api/exports', exportRoutes);
 app.use('/api/version', versionRoutes);
 
 const HEALTH_DB_TIMEOUT_MS = 2000;

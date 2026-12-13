@@ -30,7 +30,68 @@ export interface Song {
   grouping?: string[];
   canonicalAppleMusicId?: string;
   favorite?: 'starred' | 'normal' | 'disliked';
+  appleMusicIds?: string[];
   sources: ISource[];
+  lastEditedAt?: string;
+  lastImportedAt?: string;
+  lastExportedAt?: string;
+  lastExportAttemptAt?: string;
+  lastExportOutcome?: 'ok' | 'failed' | 'skipped';
+  lastExportSessionId?: string;
+  lastExportErrorCode?: string;
+  lastExportErrorMessage?: string;
+}
+
+export interface ExportDelta {
+  field: string;
+  from: unknown;
+  to: unknown;
+}
+
+export interface PendingExportSong {
+  song: Song;
+  delta: ExportDelta[];
+}
+
+export interface ExportSession {
+  _id: string;
+  status: 'running' | 'completed' | 'stopped' | 'interrupted' | 'failed';
+  startedAt: string;
+  finishedAt?: string;
+  stopRequested: boolean;
+  plannedCount: number;
+  attemptedCount: number;
+  okCount: number;
+  failedCount: number;
+  skippedCount: number;
+  abortCode?: string;
+  abortMessage?: string;
+  currentSongId?: string;
+}
+
+export interface ExportStatus {
+  state: 'idle' | 'running';
+  session: ExportSession | null;
+  lastSessions: ExportSession[];
+  pendingCount: number;
+  unexportableCount: number;
+}
+
+export interface ExportSessionDetail {
+  session: ExportSession;
+  written: {
+    songId: string;
+    dateEdited: string;
+    snapshot: { title: string; artist: string };
+  }[];
+  failed: {
+    songId: string;
+    title: string;
+    artist: string;
+    errorCode?: string;
+    errorMessage?: string;
+    attemptedAt?: string;
+  }[];
 }
 
 export interface TagInfo {

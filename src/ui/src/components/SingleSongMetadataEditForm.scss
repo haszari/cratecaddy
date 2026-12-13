@@ -185,7 +185,7 @@ $field-font-size: 1em;
     font-size: $field-font-size !important;
   }
 
-  .SingleSongMetadataEditForm-export {
+  .SingleSongMetadataEditForm-save-status {
     margin-top: 1.125em;
     display: flex;
     align-items: center;
@@ -222,7 +222,6 @@ $field-font-size: 1em;
     gap: 0.3em;
     font-size: 0.8em;
     color: rgba(255, 255, 255, 0.5);
-    margin-left: 3em;
     opacity: 0;
     transition: opacity 400ms;
 
@@ -288,6 +287,21 @@ $field-font-size: 1em;
     white-space: nowrap;
     opacity: 0.6;
     min-width: 8em;
+  }
+
+  .SingleSongMetadataEditForm-history-exported {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.35em;
+    align-items: center;
+    font-size: 0.75em;
+    color: #2e7d32;
+  }
+
+  .SingleSongMetadataEditForm-history-exported-date {
+    padding: 0 0.35em;
+    border-radius: 0.6em;
+    background: rgba(46, 125, 50, 0.12);
   }
 
   .SingleSongMetadataEditForm-history-source {
