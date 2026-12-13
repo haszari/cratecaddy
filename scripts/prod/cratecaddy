@@ -13,6 +13,7 @@ set -e
 #   version                              Show status and version (alias of status)
 #   import [prod|dev] [apple|djay] <file>  Import music metadata
 #   schedule-apple-import on|off|status|run-now  Daily Apple Music import
+#   backfill-import-state [dev|prod]     One-off: set lastImportedAt on old Songs
 #   publish [options]                    Publish the static site (needs the checkout)
 #   rebuild-prod [--source <dir>]        Build from the checkout, install, restart
 #   install [--source <dir>]             Install/update runtime to ~/.cratecaddy
@@ -319,6 +320,23 @@ if data.get("error"):
       apple) npm run import:applemusic "$@" ;;
       djay)  npm run import:djaypro "$@" ;;
     esac
+    ;;
+  backfill-import-state)
+    shift
+    ENV_TARGET="prod"
+    if [ "${1:-}" = "dev" ]; then
+      ENV_TARGET="dev"
+      shift
+    fi
+    if [ "$ENV_TARGET" = "dev" ]; then
+      API_PORT=5326
+      MONGO_PORT=5327
+      [ -f "$PROJECT_DIR/.env" ] && . "$PROJECT_DIR/.env"
+    fi
+    export MONGODB_URI="mongodb://127.0.0.1:${MONGO_PORT}/cratecaddy"
+    echo "Backfilling import state in $ENV_TARGET ($MONGODB_URI)..."
+    cd "$PROJECT_DIR/src/api"
+    npm run backfill:import-state
     ;;
   rebuild-prod)
     # One release refresh: build the runtime from the checkout, install it, and
@@ -706,6 +724,7 @@ PY
     echo "  import <path>     Import from Apple Music XML (default)"
     echo "  import djay <csv> Import from djay Pro CSV export"
     echo "  schedule-apple-import on|off|status|run-now  Daily Apple Music import"
+    echo "  backfill-import-state [dev|prod]  Set lastImportedAt on Songs from before dirty tracking"
     echo "  rebuild-prod      Build from the checkout, install and restart"
     echo "  publish           Build the static site (add --publish-to-github to deploy)"
     echo "  install [--source <dir>]  Install or update runtime to ~/.cratecaddy"

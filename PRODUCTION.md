@@ -76,6 +76,7 @@ cratecaddy uninstall    # remove auto-start + PATH line, stop services
 | `cratecaddy import <file>` | Import music metadata (Apple Music XML by default) |
 | `cratecaddy import djay <file>` | Import from djay Pro CSV export |
 | `cratecaddy schedule-apple-import on\|off\|status\|run-now` | Daily Apple Music import. `on` verifies the export under launchd before enabling; `run-now` imports immediately |
+| `cratecaddy backfill-import-state [dev\|prod]` | One-off upgrade step: sets `lastImportedAt` on Songs from before dirty tracking, so per-Song deltas have a baseline |
 | `cratecaddy publish` | Snapshot the prod Library, build the static site, then ask before publishing. Needs the checkout; add `--publish-to-github` to skip the prompt. First-time GitHub Pages setup: [smoke tests](./docs/smoke-tests.md) |
 
 ## Smoke testing
@@ -87,6 +88,16 @@ After install or update, run the [smoke tests](./docs/smoke-tests.md) against th
 `cratecaddy import ~/Music/Music/Library.xml` imports an Apple Music library export (targets `prod` by default; `cratecaddy import dev <file>` for dev). `cratecaddy import djay ~/data/dJayPro.csv` imports from djay Pro. The command prints the target and connection string first, so you can Ctrl-C if it's aimed at the wrong environment.
 
 See [Import data from Apple Music](./README.md#import-data-from-apple-music) for the full import docs (sources, idempotency, merging).
+
+## Upgrading from a version without dirty tracking
+
+Run once after installing the new runtime:
+
+```bash
+cratecaddy backfill-import-state
+```
+
+This sets `lastImportedAt` from each Song's last change. Without it, old Songs still work, but the first exported edit has no previous revision to diff against. It is idempotent.
 
 ## Scheduled Apple Music import
 
