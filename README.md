@@ -111,7 +111,14 @@ Import music library metadata from Apple Music.
 - In Apple Music: `File > Library > Export Library` - generates xml file. 
 - `cd src/api && npm run import:applemusic ~/Music/Music/Library.xml` to import xml file.
 
-This will import all song metadata with grouping containing `DJing` or `Listening`, and any songs with favourite star/heart. 
+This will import all song metadata with grouping containing `DJing` or `Listening`, and any songs with favourite star/heart.
+
+The daily job does the export and import for you:
+
+- `cratecaddy schedule-apple-import on` — verify and enable the daily import
+- `cratecaddy schedule-apple-import status` / `off` / `run-now`
+
+See [Scheduled Apple Music import](./PRODUCTION.md#scheduled-apple-music-import).
 
 ### Import data from djay Pro
 
@@ -126,7 +133,11 @@ Import scripts are the same in dev and prod — one source of truth. The two ent
 - `npm run import:applemusic` / `npm run import:djaypro` (dev) — targets the dev database from the root `.env` config
 - `cratecaddy import` (prod, see [PRODUCTION.md](./PRODUCTION.md)) — targets the prod database, controlled by `cratecaddy import dev|prod [apple|djay] <file>`
 
-Song data is merged based on artist + title + duration, and import process updates database (can re-import multiple times safely - idempotent).
+Songs are matched by Apple Music persistent ID first, then artist + title + duration. The import is a merge and is safe to run repeatedly. Edits that have not been exported yet are preserved: import refreshes provenance, favourite and additive genres/grouping, but does not overwrite the edited single-value fields.
+
+## Export to Apple Music
+
+Edits are tracked as **dirty** until they are exported back to Apple Music. Open **Bulk export to Apple Music** from the Home header, review the per-Song delta, and start the export. Each run records an export session, writes every Apple Music copy for a Song, verifies the values it wrote, and keeps failed Songs in the queue for the next run. See [CONTEXT.md](./CONTEXT.md#export-apple-music) for the rules.
 
 #### experimental
 

@@ -75,6 +75,7 @@ cratecaddy uninstall    # remove auto-start + PATH line, stop services
 | `cratecaddy logs` | Tail the API log |
 | `cratecaddy import <file>` | Import music metadata (Apple Music XML by default) |
 | `cratecaddy import djay <file>` | Import from djay Pro CSV export |
+| `cratecaddy schedule-apple-import on\|off\|status\|run-now` | Daily Apple Music import. `on` verifies the export under launchd before enabling; `run-now` imports immediately |
 | `cratecaddy publish` | Snapshot the prod Library, build the static site, then ask before publishing. Needs the checkout; add `--publish-to-github` to skip the prompt. First-time GitHub Pages setup: [smoke tests](./docs/smoke-tests.md) |
 
 ## Smoke testing
@@ -87,6 +88,24 @@ After install or update, run the [smoke tests](./docs/smoke-tests.md) against th
 
 See [Import data from Apple Music](./README.md#import-data-from-apple-music) for the full import docs (sources, idempotency, merging).
 
+## Scheduled Apple Music import
+
+`cratecaddy schedule-apple-import on` exports the Music app library through its native AppleScript `export` command, validates the XML, then runs the normal importer. It verifies the export under launchd first, so Automation/TCC problems surface at enable time rather than at 04:00.
+
+- Schedule: daily at `APPLE_IMPORT_TIME` (default `04:00`), via `com.cratecaddy.apple-import` launchd agent. Missed runs fire after wake.
+- Export file: `~/.cratecaddy/imports/apple-music-library.xml` (plus dated copies, last 7 kept).
+- Logs: `~/.cratecaddy/apple-import.log` and `logger -t cratecaddy`, so Console.app shows each run. There are no notifications.
+- State: `~/.cratecaddy/apple-import-state.json`; `cratecaddy schedule-apple-import status` prints the last run.
+- Lock: shared with the bulk export page. If an export is running, the import waits up to 15 minutes, then skips that run and logs why.
+- Music is launched if it is not running and is left running afterwards.
+
+```bash
+cratecaddy schedule-apple-import on
+cratecaddy schedule-apple-import status
+cratecaddy schedule-apple-import run-now
+cratecaddy schedule-apple-import off
+```
+
 ## Customisation
 
 All values are optional — defaults work as-is. Override by creating `~/.cratecaddy/config.env`:
@@ -96,6 +115,8 @@ API_PORT=5225
 MONGO_PORT=5227
 CRATECADDY_LOG=/path/to/cratecaddy.log
 SOURCE_DIR=/path/to/cratecaddy-checkout   # recorded by install; used by rebuild-prod, install and publish
+APPLE_IMPORT_TIME=04:00                   # daily scheduled Apple import
+APPLE_IMPORT_KEEP=7                       # dated XML exports to keep
 ```
 
 After changing config, restart: `cratecaddy restart`.
@@ -112,7 +133,7 @@ The dev workflow is unaffected — separate ports, container, volume, and compos
 
 Installing the appliance creates these things on your machine:
 
-- `~/.cratecaddy/` — the installed runtime: the CLI (`bin/cratecaddy`), compose files, the launchd plist template, and the built API (`src/api/` with `dist/`, `dist/VERSION`, `node_modules/`, and import scripts) — plus config (`config.env`), the API log, and the PID file. Source lives at `scripts/prod/cratecaddy` in the repo.
+- `~/.cratecaddy/` — the installed runtime: the CLI (`bin/cratecaddy`), the scheduled import script (`bin/apple-import`) and its export AppleScript, compose files, the launchd plist templates, and the built API (`src/api/` with `dist/`, `dist/VERSION`, `node_modules/`, and import scripts) — plus config (`config.env`), logs, import state and the PID file. Source lives at `scripts/prod/cratecaddy` in the repo.
 - a PATH line in `~/.zshrc` pointing at `~/.cratecaddy/bin`, so the `cratecaddy` command works from any terminal
 - `cratecaddy-mongodb-prod` — a Docker container running MongoDB 7.0
 - `cratecaddy-prod_cratecaddy-mongo-data-prod` — a named Docker volume holding all prod data (deleting the container does not delete your data)

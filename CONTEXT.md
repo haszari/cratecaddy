@@ -10,7 +10,21 @@ A single track in the library. Source of truth: the `Song` MongoDB document.
 
 ### Current values
 
-The top-level fields on Song (`title`, `artist`, `album`, `duration`, `genres`, `bpm`, `keyCamelot`, `rating`, `year`, `grouping`, `starred`) are the **current effective values** at all times. There is no layered-override or merge-at-read model. Every write — whether from import or manual edit — overwrites these fields directly. Last write wins.
+The top-level fields on Song (`title`, `artist`, `album`, `duration`, `genres`, `bpm`, `keyCamelot`, `rating`, `year`, `grouping`, `favorite`) are the **current effective values** at all times. There is no layered-override or merge-at-read model. Every write — whether from import or manual edit — overwrites these fields directly. Last write wins.
+
+### Dirty
+
+A Song is **dirty** when it has a local edit that has not been exported to Apple Music. Dirty is derived from timestamps, not stored as a flag:
+
+- `lastEditedAt` — last change to an editable field (`title`, `artist`, `genres`, `grouping`, `bpm`, `keyCamelot`, `rating`, `year`).
+- `lastImportedAt` — last import that took editable values from Apple Music.
+- `lastExportedAt` — last complete, verified export to every Apple Music copy.
+
+```
+dirty = lastEditedAt > max(lastImportedAt, lastExportedAt)
+```
+
+`favorite` is Apple-owned: it is imported, never exported, and never makes a Song dirty. `album` is imported and shown, never edited or exported.
 
 ### History
 
@@ -50,22 +64,32 @@ Auto-computed from `artist` + `title` during pre-save. Used for matching during 
 
 An import script reads metadata from an external source (Apple Music XML, Rekordbox XML, djay Pro CSV) and writes it to the database. Each import session pushes one History entry per song.
 
-- **Fields**: straight overwrite, no union merge. Imported values become the Song's current values.
-- **Matching**: by normalized artist + title + duration (from `findMatchingSong`).
+- **Matching**: Apple Music persistent ID first, then normalized artist + title + duration.
+- **Clean Song**: imported editable values become current; `lastImportedAt` advances.
+- **Dirty Song**: editable single-value fields (`bpm`, `keyCamelot`, `rating`, `year`, `album`) keep their local values; `genres` and `grouping` still union-merge; `favorite` still comes from Apple; provenance (`sources`, `appleMusicIds`, `duration`) still refreshes; `lastImportedAt` does not advance.
+- Imports never update `title` or `artist`.
 
 ## Manual edit
 
-A user edits Song metadata through the in-app UI. Produces a History entry with `sourceType: 'manual'`.
+A user edits Song metadata through the in-app UI. Produces a History entry with `sourceType: 'manual'` and marks the Song dirty.
 
 - **Fields**: straight overwrite, same as import — last write wins.
-- **Precedence**: determined by wall-clock order. A manual edit after an import wins; a re-import after an edit wins.
+- **Precedence**: manual edits survive an import while the Song is dirty. Exporting is how local edits become the Apple Music values.
 - **Resolution**: if the effective value is wrong, dig into History to replay or restore.
 
 ## Export (Apple Music)
 
-The UI writes current Song fields back to the Apple Music app via AppleScript. Per-song operation (v1).
+Library → Apple Music. The write surface is **Bulk export to Apple Music** (`/bulk-export-to-apple-music`), linked from the Home header only. Per-Song and selection export controls are removed; the API remains for re-adding them on the same service later.
 
-Export is interop with another system. Copying the Library for CrateCaddy's own read-only deployment is a **Snapshot**, not an Export.
+- **Selection**: dirty Songs that have at least one Apple Music ID, oldest edit first.
+- **Targets**: every `appleMusicIds` entry. Keeping all format copies (AIFF, mp3, streaming) consistent is the point of the app; writes are never limited to a canonical copy.
+- **Payload**: `title`, `artist`, `genres` (comma-joined), `grouping` (comma-joined), `bpm`, `rating` (0–100), `year`, and the musical key in `comment`. `album` and `favorite` are not written. Empty values clear the Apple field (`""`, or `0` for numbers).
+- **Verification**: after writing, the exporter reads the values back. A Song is exported only when every target is found, written and verified.
+- **Guard**: `lastExportedAt` is written only if `lastEditedAt` still matches the value captured before the write. An edit during the export leaves the Song dirty.
+- **Sessions**: each `start` creates an `ExportSession` (counts, status, abort reason). One session at a time. Stale running sessions become `interrupted` on API start.
+- **Errors**: persisted on the Song as `lastExportOutcome`, `lastExportErrorCode` and `lastExportErrorMessage` (`noAppleMusicId`, `trackNotFound`, `timeout`, `musicUnavailable`, `permissionDenied`, `writeFailed`, `verificationFailed`). Failed Songs stay dirty and are retried by the next start.
+- **History marker**: a successful export adds the session ID to the captured History revision's `exportSessionIds`. The revision snapshot is the payload that was written, so repeated exports share one snapshot instead of duplicating it.
+- **Lock**: one Apple job at a time, shared with scheduled import (`~/.cratecaddy/apple-jobs.lock`).
 
 ### Field mapping
 
@@ -73,14 +97,14 @@ Export is interop with another system. Copying the Library for CrateCaddy's own 
 |---|---|---|
 | title | `name` | |
 | artist | `artist` | |
-| album | `album` | |
 | genres | `genre` | Join to comma-separated string (reverse of import split). |
-| bpm | `bpm` | Integer. |
-| rating | `rating` | 0–100 scale (multiply internal 0–5 by 20). |
-| year | `year` | |
-| grouping | `grouping` | |
-| favorite | `loved` / `disliked` | `'starred'` → `set loved to true`, `'disliked'` → `set disliked to true`, `'normal'` → `set loved to false; set disliked to false`. |
-| key | `comment` | Ad-hoc format `musicalKey=Fm` appended to existing comment. If comment already contains `musicalKey=`, update in-place. Not assumed to own the field — other metadata may coexist. Single-letter key notation preferred (`Fm`, `G`, `C#m`). |
+| grouping | `grouping` | Join to comma-separated string. |
+| bpm | `bpm` | Integer; `0` clears. |
+| rating | `rating` | 0–100 scale (multiply internal 0–5 by 20); `0` clears. |
+| year | `year` | Integer; `0` clears. |
+| key | `comment` | Ad-hoc format `musicalKey=Fm` appended to existing comment. Existing `musicalKey=` segment is replaced; surrounding comment text is preserved. Single-letter notation (`Fm`, `G`, `C#m`). |
+
+Not written: `album`, `favorite` (Apple-owned), `duration`, `sources`.
 
 ### Key round-trip
 
@@ -138,7 +162,7 @@ Flexbox wrap with gap. Fields grouped by row:
 | 2 | Grouping, BPM, Key (root dropdown + ♯ toggle + m toggle), Year | Toggle chips, number inputs, dropdown+toggles |
 | 3 | Set, Stage, NZ | Dropdowns, toggle chip |
 | 4 | Styles | Autosuggest (free-solo, chips, popular-first) |
-| 5 | Favorite (★/○/✕), Export to Apple Music | Toggle buttons, action button |
+| 5 | (removed) | Favorite is Apple-owned; write-back is the bulk export page |
 
 ### Field styling (MUI theme)
 
@@ -247,26 +271,24 @@ Genres serve dual purpose (classification + energy-level tags like "Warmup | Pea
 {
   songId: ObjectId,       // ref: Song
   dateEdited: Date,
-  sourceType: 'applemusic' | 'rekordbox' | 'djaypro' | 'manual',
+  sourceType: 'applemusic' | 'rekordbox' | 'djaypro' | 'manual' | 'export',
+  entryType: 'create' | 'update',
   snapshot: {
     title, artist,
     genres, grouping,
-    bpm, keyCamelot, rating, year, starred
+    bpm, keyCamelot, rating, year, favorite
   },
-  importMeta?: {           // per-source provenance (heavy)
-    fileSize, bitRate, fileType,
-    dateAdded, dateModified, dateLastPlayed,
-    trackType, isProtected,
-    [key: string]: unknown
-  }
+  importMeta?: { ... },   // per-source provenance (heavy)
+  exportSessionIds: ObjectId[]  // sessions that exported this revision
 }
 ```
 
 - `dateEdited`: semantic timestamp of the write.
-- `snapshot`: all editable fields (title, artist, genres, grouping, bpm, keyCamelot, rating, year, favorite). Duration and album are on the Song doc but not editable — duration is a physical property of the audio file.
+- `snapshot`: all editable fields plus `favorite`. Duration and album are on the Song doc but not editable.
 - `importMeta`: heavy provenance data from imports. Not present for manual edits.
-- Server-side dedup: all history writes go through `createHistoryEntry`, which compares snapshot with the most recent entry (regardless of sourceType). If identical → skip. If same sourceType and <5 min old → update in-place. Otherwise → create new.
-- History UI renders **inline per-entry diff**: each entry shows only the fields that differ from the previous snapshot. First entry shows date+source only (values visible in form above). Genres and grouping tokenized as individual pills. Server prevents duplicate-snapshot entries so UI doesn't need to handle that case.
+- **Append-only**: History entries are never mutated in place. Identical snapshots are skipped; otherwise a new revision is created. The post-save hook on Song owns creation, so `createSong`, `updateSong`, import and manual edits all produce revisions.
+- `exportSessionIds`: multikey-indexed markers for successful exports of this revision. Repeated exports add session IDs, not snapshots. `sourceType: 'export'` is reserved but exports themselves are markers, not separate entries.
+- History UI renders **inline per-entry diff** plus an “exported to Apple Music” badge listing session times.
 
 Index: `{ songId: 1, dateEdited: -1 }`.
 

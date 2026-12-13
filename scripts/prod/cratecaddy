@@ -12,6 +12,7 @@ set -e
 #   logs                                 Tail API log file
 #   version                              Show status and version (alias of status)
 #   import [prod|dev] [apple|djay] <file>  Import music metadata
+#   schedule-apple-import on|off|status|run-now  Daily Apple Music import
 #   publish [options]                    Publish the static site (needs the checkout)
 #   rebuild-prod [--source <dir>]        Build from the checkout, install, restart
 #   install [--source <dir>]             Install/update runtime to ~/.cratecaddy
@@ -260,6 +261,11 @@ if data.get("error"):
     else
       echo "CrateCaddy is not running."
     fi
+    if [ -f "$HOME/Library/LaunchAgents/com.cratecaddy.apple-import.plist" ]; then
+      echo "Scheduled Apple import: on"
+    else
+      echo "Scheduled Apple import: off"
+    fi
     ;;
   version)
     exec "$0" status
@@ -457,6 +463,10 @@ if data.get("error"):
       chmod +x "$INSTALL_ROOT/bin/cratecaddy"
       cp "$PROJECT_DIR/docker-compose.yml" "$PROJECT_DIR/docker-compose.prod.yml" "$INSTALL_ROOT/"
       cp "$PROJECT_DIR/macos/com.cratecaddy.startup.plist" "$INSTALL_ROOT/macos/"
+      cp "$PROJECT_DIR/macos/com.cratecaddy.apple-import.plist" "$INSTALL_ROOT/macos/"
+      cp "$PROJECT_DIR/macos/apple-music-export.applescript" "$INSTALL_ROOT/bin/"
+      cp "$PROJECT_DIR/scripts/prod/apple-import" "$INSTALL_ROOT/bin/apple-import"
+      chmod +x "$INSTALL_ROOT/bin/apple-import"
       rm -rf "$INSTALL_ROOT/src/api"
       # BSD cp -R fails if the destination's parent (…/src) does not exist, so
       # pre-create it and copy the contents rather than the directory itself.
@@ -508,6 +518,8 @@ if data.get("error"):
   uninstall)
     launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cratecaddy.startup.plist 2>/dev/null || true
     rm -f ~/Library/LaunchAgents/com.cratecaddy.startup.plist
+    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cratecaddy.apple-import.plist 2>/dev/null || true
+    rm -f ~/Library/LaunchAgents/com.cratecaddy.apple-import.plist
     stop_api
     docker compose -f "$PROJECT_DIR/docker-compose.yml" -f "$PROJECT_DIR/docker-compose.prod.yml" down 2>/dev/null || true
     # Remove the PATH line added by install (leave the rest of ~/.zshrc alone).
@@ -516,6 +528,169 @@ if data.get("error"):
     fi
     echo "CrateCaddy uninstalled. The runtime in ~/.cratecaddy and the prod data volume are kept."
     echo "To remove them too: rm -rf ~/.cratecaddy && docker volume rm cratecaddy-prod_cratecaddy-mongo-data-prod"
+    ;;
+  schedule-apple-import)
+    shift
+    ACTION="${1:-status}"
+    IMPORT_SCRIPT="$INSTALL_ROOT/bin/apple-import"
+    IMPORT_LOG="$INSTALL_ROOT/apple-import.log"
+    IMPORT_TEMPLATE="$INSTALL_ROOT/macos/com.cratecaddy.apple-import.plist"
+    IMPORT_PLIST="$HOME/Library/LaunchAgents/com.cratecaddy.apple-import.plist"
+    VERIFY_LABEL="com.cratecaddy.apple-import.verify"
+    VERIFY_PLIST="$HOME/Library/LaunchAgents/${VERIFY_LABEL}.plist"
+    STATE_FILE="$INSTALL_ROOT/apple-import-state.json"
+
+    state_field() {
+      [ -f "$STATE_FILE" ] || return 0
+      python3 - "$STATE_FILE" "$1" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    data = json.load(open(sys.argv[1]))
+    value = data.get(sys.argv[2], "")
+    print("" if value is None else value)
+except Exception:
+    pass
+PY
+    }
+
+    require_installed() {
+      if [ ! -x "$IMPORT_SCRIPT" ] || [ ! -f "$IMPORT_TEMPLATE" ] || [ ! -f "$INSTALL_ROOT/bin/apple-music-export.applescript" ]; then
+        echo "ERROR: scheduled import is not installed. Run 'cratecaddy rebuild-prod' or 'cratecaddy install' first." >&2
+        exit 1
+      fi
+    }
+
+    parse_time() {
+      local time="${APPLE_IMPORT_TIME:-04:00}"
+      HOUR="${time%%:*}"
+      MINUTE="${time##*:}"
+      case "$HOUR" in ''|*[!0-9]*) echo "ERROR: APPLE_IMPORT_TIME must be HH:MM" >&2; exit 1 ;; esac
+      case "$MINUTE" in ''|*[!0-9]*) echo "ERROR: APPLE_IMPORT_TIME must be HH:MM" >&2; exit 1 ;; esac
+      if [ "$HOUR" -gt 23 ] || [ "$MINUTE" -gt 59 ]; then
+        echo "ERROR: APPLE_IMPORT_TIME must be a valid time (00:00-23:59)" >&2
+        exit 1
+      fi
+    }
+
+    install_plist() {
+      local node_dir job_path
+      node_dir="$(dirname "$(command -v node 2>/dev/null || echo /usr/local/bin/node)")"
+      job_path="$node_dir:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+      mkdir -p "$HOME/Library/LaunchAgents"
+      sed -e "s|__CRATECADDY_APPLE_IMPORT__|$IMPORT_SCRIPT|" \
+          -e "s|__APPLE_IMPORT_HOUR__|$HOUR|" \
+          -e "s|__APPLE_IMPORT_MINUTE__|$MINUTE|" \
+          -e "s|__APPLE_IMPORT_LOG__|$IMPORT_LOG|" \
+          -e "s|__APPLE_IMPORT_PATH__|$job_path|" \
+        "$IMPORT_TEMPLATE" > "$IMPORT_PLIST"
+    }
+
+    case "$ACTION" in
+      on)
+        require_installed
+        parse_time
+
+        # Verify under launchd, not just from this terminal: Automation
+        # permission belongs to the process that sends the Apple event.
+        VERIFY_START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        mkdir -p "$HOME/Library/LaunchAgents"
+        NODE_DIR="$(dirname "$(command -v node 2>/dev/null || echo /usr/local/bin/node)")"
+        JOB_PATH="$NODE_DIR:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        cat > "$VERIFY_PLIST" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${VERIFY_LABEL}</string>
+  <key>ProgramArguments</key><array><string>${IMPORT_SCRIPT}</string><string>--verify</string></array>
+  <key>LimitLoadToSessionType</key><string>Aqua</string>
+  <key>RunAtLoad</key><false/>
+  <key>StandardOutPath</key><string>${IMPORT_LOG}</string>
+  <key>StandardErrorPath</key><string>${IMPORT_LOG}</string>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>${JOB_PATH}</string>
+    <key>LANG</key><string>en_US.UTF-8</string>
+  </dict>
+</dict>
+</plist>
+PLIST
+        echo "Verifying the Apple Music export (this may ask for Automation permission)..."
+        launchctl bootout "gui/$(id -u)" "$VERIFY_PLIST" 2>/dev/null || true
+        launchctl bootstrap "gui/$(id -u)" "$VERIFY_PLIST"
+        launchctl kickstart -k "gui/$(id -u)/${VERIFY_LABEL}"
+
+        VERIFY_STATUS=""
+        for _ in $(seq 1 60); do
+          VERIFY_STATUS="$(state_field status)"
+          VERIFY_LAST="$(state_field lastRun)"
+          if [ "$VERIFY_STATUS" = "verified" ] || [ "$VERIFY_STATUS" = "failed" ]; then
+            if [ "$VERIFY_LAST" = "$VERIFY_START" ] || [[ "$VERIFY_LAST" > "$VERIFY_START" ]]; then
+              break
+            fi
+          fi
+          sleep 2
+        done
+
+        launchctl bootout "gui/$(id -u)" "$VERIFY_PLIST" 2>/dev/null || true
+        rm -f "$VERIFY_PLIST"
+
+        if [ "$VERIFY_STATUS" != "verified" ]; then
+          echo "ERROR: verification failed (${VERIFY_STATUS:-no result})." >&2
+          VERIFY_MESSAGE="$(state_field message)"
+          [ -n "$VERIFY_MESSAGE" ] && echo "$VERIFY_MESSAGE" >&2
+          echo "Recent log:" >&2
+          tail -20 "$IMPORT_LOG" 2>/dev/null >&2 || true
+          echo "Nothing was enabled. Fix the export, then run 'cratecaddy schedule-apple-import on' again." >&2
+          exit 1
+        fi
+
+        install_plist
+        launchctl bootout "gui/$(id -u)" "$IMPORT_PLIST" 2>/dev/null || true
+        launchctl bootstrap "gui/$(id -u)" "$IMPORT_PLIST"
+        echo "Scheduled Apple import enabled daily at ${APPLE_IMPORT_TIME:-04:00}."
+        echo "Run 'cratecaddy schedule-apple-import run-now' to import immediately."
+        ;;
+      off)
+        launchctl bootout "gui/$(id -u)" "$IMPORT_PLIST" 2>/dev/null || true
+        rm -f "$IMPORT_PLIST"
+        echo "Scheduled Apple import disabled."
+        ;;
+      status)
+        if launchctl print "gui/$(id -u)/com.cratecaddy.apple-import" >/dev/null 2>&1; then
+          echo "Scheduled Apple import: on (daily at ${APPLE_IMPORT_TIME:-04:00})"
+        else
+          echo "Scheduled Apple import: off"
+        fi
+        if [ -f "$STATE_FILE" ]; then
+          python3 - "$STATE_FILE" <<'PY' 2>/dev/null || echo "Last run: unavailable"
+import json, sys
+data = json.load(open(sys.argv[1]))
+parts = [
+    f"Last run: {data.get('lastRun', 'unknown')}",
+    f"status: {data.get('status', 'unknown')}",
+]
+if data.get('phase'):
+    parts.append(f"phase: {data['phase']}")
+for key in ('imported', 'updated', 'errors'):
+    if data.get(key) is not None:
+        parts.append(f"{key}: {data[key]}")
+print("  " + ", ".join(parts))
+if data.get('message'):
+    print(f"  message: {data['message']}")
+PY
+        else
+          echo "  No runs recorded yet."
+        fi
+        ;;
+      run-now)
+        require_installed
+        exec "$IMPORT_SCRIPT" "$@"
+        ;;
+      *)
+        echo "Usage: cratecaddy schedule-apple-import on|off|status|run-now" >&2
+        exit 1
+        ;;
+    esac
     ;;
   *)
     echo "CrateCaddy — music metadata explorer"
@@ -530,6 +705,7 @@ if data.get("error"):
     echo "  logs              Tail API log file"
     echo "  import <path>     Import from Apple Music XML (default)"
     echo "  import djay <csv> Import from djay Pro CSV export"
+    echo "  schedule-apple-import on|off|status|run-now  Daily Apple Music import"
     echo "  rebuild-prod      Build from the checkout, install and restart"
     echo "  publish           Build the static site (add --publish-to-github to deploy)"
     echo "  install [--source <dir>]  Install or update runtime to ~/.cratecaddy"

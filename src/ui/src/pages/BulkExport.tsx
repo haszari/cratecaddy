@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   fetchExportSession,
   fetchExportSessions,
@@ -135,6 +136,7 @@ export default function BulkExport() {
 
   return (
     <div className="BulkExport">
+      <Link to="/" className="BulkExport-back">← Home</Link>
       <h1 className="BulkExport-title">Bulk export to Apple Music</h1>
 
       <section className="BulkExport-status">
@@ -316,7 +318,7 @@ export default function BulkExport() {
               >
                 <span className="BulkExport-session-date">{formatDate(session.startedAt)}</span>
                 <span className="BulkExport-session-counts">{sessionLabel(session)}</span>
-                <span className={`BulkExport-badge BulkExport-badge--${session.status === 'completed' ? 'exported' : 'failed'}`}>
+                <span className={`BulkExport-badge BulkExport-badge--${session.failedCount > 0 ? 'failed' : session.status === 'completed' ? 'exported' : 'failed'}`}>
                   {session.status}
                 </span>
                 <span className="BulkExport-session-chevron">{open ? '▾' : '▸'}</span>

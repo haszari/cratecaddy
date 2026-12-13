@@ -219,14 +219,14 @@ POST /api/export-to-apple-music/start
 POST /api/export-to-apple-music/stop
 GET  /api/export-to-apple-music/sessions?page&limit
 GET  /api/export-to-apple-music/sessions/:id
-GET  /api/songs/pending-export?page&limit
+GET  /api/exports/pending?page&limit
 ```
 
 - `status`: `{ state, session?, lastSessions[], pendingCount, unexportableCount }`.
 - `start`: idempotent; no-op when already running; empty queue returns current status.
 - `stop`: sets `stopRequested`; status remains `running` until the current Song finishes.
 - `sessions/:id`: summary + Songs this session exported (from History markers) + failures still pointing at it.
-- `pending-export`: dirty Songs **with** an Apple ID, oldest edit first, paginated (`limit=100`), each with server-computed delta.
+- `pending`: dirty Songs **with** an Apple ID, oldest edit first, paginated (`limit=100`), each with server-computed delta.
 - Delta baseline: latest History revision at or before `max(lastImportedAt, lastExportedAt)`. Fields: `title`, `artist`, `genres`, `grouping`, `bpm`, `keyCamelot`, `rating`, `year`. Render key as musical key; arrays as tokens. `{ field, from, to }`.
 - Songs without an Apple ID are excluded from the list and counted as unexportable.
 
