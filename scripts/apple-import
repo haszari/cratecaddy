@@ -61,6 +61,7 @@ mkdir -p "$IMPORT_DIR" "$(dirname "$LOCK_FILE")"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LOCK_OWNED=0
 TMP="$IMPORT_DIR/.apple-music-library.$$.xml"
+IMPORT_TMP="$INSTALL_ROOT/.apple-import-output.$$"
 
 timestamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -68,6 +69,8 @@ log() {
   local line
   line="$(date '+%Y-%m-%d %H:%M:%S') [apple-import] $*"
   printf '%s\n' "$line" >> "$LOG_FILE"
+  # Under launchd stdout is the same log file; only echo for a terminal.
+  [ -t 1 ] && printf '%s\n' "$line"
   /usr/bin/logger -t cratecaddy "$*" 2>/dev/null || true
 }
 
@@ -97,7 +100,7 @@ cleanup() {
     pid="$(lock_pid)"
     [ "$pid" = "$$" ] && rm -f "$LOCK_FILE"
   fi
-  rm -f "$TMP" "$STATE_FILE.tmp"
+  rm -f "$TMP" "$IMPORT_TMP" "$STATE_FILE.tmp"
 }
 trap cleanup EXIT
 
@@ -145,6 +148,8 @@ fail() {
 }
 
 write_state "running" "exporting"
+log "Export file: $LIBRARY_FILE"
+log "Log: $LOG_FILE"
 
 wait_for_other_job
 WAIT_STATUS=$?
@@ -167,7 +172,7 @@ if ! /usr/bin/pgrep -x Music >/dev/null; then
   log "Music was not running; launching it for the export"
 fi
 
-log "Exporting the Apple Music library"
+log "Exporting the Apple Music library (this can take a few seconds)"
 if ! /usr/bin/osascript "$EXPORT_SCRIPT" "$TMP" >> "$LOG_FILE" 2>&1; then
   fail "Music could not export the library"
 fi
@@ -195,7 +200,7 @@ fi
 
 mv "$TMP" "$LIBRARY_FILE"
 cp "$LIBRARY_FILE" "$IMPORT_DIR/apple-music-library-$(date +%Y%m%d-%H%M%S).xml"
-log "Export complete: ${TRACKS} tracks"
+log "Export complete: ${TRACKS} tracks -> $LIBRARY_FILE"
 
 # Keep a short history of exports for debugging.
 ls -1t "$IMPORT_DIR"/apple-music-library-*.xml 2>/dev/null \
@@ -203,16 +208,21 @@ ls -1t "$IMPORT_DIR"/apple-music-library-*.xml 2>/dev/null \
   | while IFS= read -r old; do rm -f "$old"; done
 
 if [ "$VERIFY_ONLY" = 1 ]; then
-  log "Verification export only; skipping import"
+  log "Verification complete: ${TRACKS} tracks in $LIBRARY_FILE; no import performed"
   write_state "verified" "exported" 0 0 0 "Verification export only"
   exit 0
 fi
 
 write_state "running" "importing"
-log "Importing the exported library into $IMPORT_ENV"
-IMPORT_OUTPUT="$("$CLI" import "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1)"
-IMPORT_STATUS=$?
-printf '%s\n' "$IMPORT_OUTPUT" >> "$LOG_FILE"
+log "Importing $LIBRARY_FILE into $IMPORT_ENV. This can take several minutes; progress appears below."
+if [ -t 1 ]; then
+  "$CLI" import "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1 | /usr/bin/tee "$IMPORT_TMP" | /usr/bin/tee -a "$LOG_FILE"
+else
+  "$CLI" import "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1 | /usr/bin/tee "$IMPORT_TMP" | /usr/bin/tee -a "$LOG_FILE" >/dev/null
+fi
+IMPORT_STATUS=${PIPESTATUS[0]}
+IMPORT_OUTPUT="$(/bin/cat "$IMPORT_TMP" 2>/dev/null || true)"
+rm -f "$IMPORT_TMP"
 
 IMPORTED="$(printf '%s\n' "$IMPORT_OUTPUT" | /usr/bin/awk '/^  Imported:/{print $2; exit}')"
 UPDATED="$(printf '%s\n' "$IMPORT_OUTPUT" | /usr/bin/awk '/^  Updated:/{print $2; exit}')"
@@ -225,4 +235,6 @@ if [ "$IMPORT_STATUS" -ne 0 ]; then
 fi
 
 log "Import complete: imported ${IMPORTED:-0}, updated ${UPDATED:-0}, errors ${ERRORS:-0}"
+log "Log: $LOG_FILE"
+log "State: $STATE_FILE"
 write_state "ok" "done" "${IMPORTED:-0}" "${UPDATED:-0}" "${ERRORS:-0}" "Import complete"

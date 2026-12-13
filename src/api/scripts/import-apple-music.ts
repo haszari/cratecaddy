@@ -100,8 +100,14 @@ const importSongs = async (xmlPath: string) => {
     let filtered = 0;
     let filteredVideos = 0;
     let errors = 0;
+    let processed = 0;
 
     for (const trackId of trackIds) {
+      processed++;
+      if (trackIds.length > 1000 && processed % 1000 === 0) {
+        console.log(`  Progress: ${processed}/${trackIds.length} tracks read`);
+      }
+
       const trackData = tracksDict[trackId];
 
       if (!trackData || typeof trackData !== 'object') {

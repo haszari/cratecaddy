@@ -98,6 +98,7 @@ See [Import data from Apple Music](./README.md#import-data-from-apple-music) for
 - State: `~/.cratecaddy/apple-import-state.json`; `cratecaddy schedule-apple-import status` prints the last run.
 - Lock: shared with the bulk export page. If an export is running, the import waits up to 15 minutes, then skips that run and logs why.
 - Music is launched if it is not running and is left running afterwards.
+- When run interactively, the job prints the export file, the track count, import progress and the existing import summary. `run-now` shows the same output live; the scheduled run writes it to the log.
 
 ```bash
 cratecaddy schedule-apple-import on

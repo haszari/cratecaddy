@@ -129,10 +129,14 @@ Import from a djay Pro CSV export.
 
 ### Import entry points (dev vs prod)
 
-Import scripts are the same in dev and prod — one source of truth. The two entry points only differ in which database they target:
+Import scripts are the same in dev and prod — one source of truth. The entry points differ only in what they export and which database they target:
 
-- `npm run import:applemusic` / `npm run import:djaypro` (dev) — targets the dev database from the root `.env` config
-- `cratecaddy import` (prod, see [PRODUCTION.md](./PRODUCTION.md)) — targets the prod database, controlled by `cratecaddy import dev|prod [apple|djay] <file>`
+- `npm run import:applemusic <file>` / `npm run import:djaypro <file>` — lowest-level dev import of an existing file; the CLI calls these.
+- `cratecaddy import dev apple <file>` — the same dev import through the appliance CLI.
+- `./scripts/apple-import --dev` — export the current Music library, then import it into dev. No install required.
+- `cratecaddy schedule-apple-import ...` — scheduled prod import (see [PRODUCTION.md](./PRODUCTION.md)).
+
+`npm run import:applemusic` is not a separate interface; it is the script entry point used by the CLI and the scheduled job.
 
 Songs are matched by Apple Music persistent ID first, then artist + title + duration. The import is a merge and is safe to run repeatedly. Edits that have not been exported yet are preserved: import refreshes provenance, favourite and additive genres/grouping, but does not overwrite the edited single-value fields.
 

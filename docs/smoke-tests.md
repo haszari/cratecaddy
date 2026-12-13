@@ -137,7 +137,7 @@ curl -s localhost:5225/api/version
 - [ ] Move or rename the checkout, `cratecaddy publish` fails with the source-not-found message; `cratecaddy publish --source <path>` works again
 - [ ] `cratecaddy schedule-apple-import status` → on/off plus the last run, or "No runs recorded yet"
 - [ ] `cratecaddy schedule-apple-import on` → verification export succeeds under launchd, the agent is loaded, `status` shows on
-- [ ] `cratecaddy schedule-apple-import run-now` → log contains export and import counts; `status` shows the last run
+- [ ] `cratecaddy schedule-apple-import run-now` → terminal shows the export path, track count, import progress and the import summary; the log contains the same; `status` shows the last run
 - [ ] `cratecaddy schedule-apple-import off` → agent removed, `status` shows off; `~/Library/LaunchAgents/com.cratecaddy.apple-import.plist` is gone
 - [ ] `~/.cratecaddy/apple-import.log` has a line explaining any Music launch; `log show --predicate 'process == "logger"'` (or Console.app) shows `cratecaddy` entries
 

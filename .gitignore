@@ -9,3 +9,4 @@ node_modules/
 /imports/
 /apple-import.log
 /apple-import-state.json
+/.apple-import-output.*
