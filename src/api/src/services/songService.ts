@@ -334,8 +334,8 @@ export class SongService {
       return { success: false, message: 'Song not found' };
     }
 
-    const { writeToAppleMusic: runWrite } = await import('./appleMusicWrite.js');
-    const result = await runWrite(song);
+    const { exportSongToAppleMusic: runExport } = await import('./appleMusicExport.js');
+    const result = await runExport(song);
     if (!result.success) {
       console.error(`[writeToAppleMusic] ${song.artist} - ${song.title}: ${result.message}`);
     }
