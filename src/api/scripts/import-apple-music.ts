@@ -153,7 +153,7 @@ const importSongs = async (xmlPath: string) => {
       else if (disliked) favorite = 'disliked';
 
       try {
-        const existing = await songService.findMatchingSong(artist, name, totalTime);
+        const existing = await songService.findMatchingSong(artist, name, totalTime, persistentId);
         const isNew = !existing;
 
         await songService.updateWithHistory(

@@ -15,10 +15,12 @@ export interface IHistorySnapshot {
 export interface IHistoryEntry extends Document {
   songId: Types.ObjectId;
   dateEdited: Date;
-  sourceType: 'applemusic' | 'rekordbox' | 'djaypro' | 'manual';
+  sourceType: 'applemusic' | 'rekordbox' | 'djaypro' | 'manual' | 'export';
   entryType: 'create' | 'update';
   snapshot: IHistorySnapshot;
   importMeta?: Record<string, unknown>;
+  /** Sessions in which this revision was exported to Apple Music. */
+  exportSessionIds: Types.ObjectId[];
 }
 
 const snapshotSchema = new Schema<IHistorySnapshot>(
@@ -54,7 +56,7 @@ const historyEntrySchema = new Schema<IHistoryEntry>(
     sourceType: {
       type: String,
       required: true,
-      enum: ['applemusic', 'rekordbox', 'djaypro', 'manual'],
+      enum: ['applemusic', 'rekordbox', 'djaypro', 'manual', 'export'],
     },
     entryType: {
       type: String,
@@ -68,6 +70,10 @@ const historyEntrySchema = new Schema<IHistoryEntry>(
     importMeta: {
       type: Schema.Types.Mixed,
     },
+    exportSessionIds: {
+      type: [Schema.Types.ObjectId],
+      default: [],
+    },
   },
   {
     timestamps: false,
@@ -75,5 +81,6 @@ const historyEntrySchema = new Schema<IHistoryEntry>(
 );
 
 historyEntrySchema.index({ songId: 1, dateEdited: -1 });
+historyEntrySchema.index({ exportSessionIds: 1 });
 
 export const HistoryEntry = mongoose.model<IHistoryEntry>('HistoryEntry', historyEntrySchema);
