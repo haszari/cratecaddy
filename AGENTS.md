@@ -10,7 +10,7 @@ Music metadata explorer with genre tag clouds. Two independent packages under `s
   - `src/ui/src/data/` — data sources: `client.ts` (API), `snapshotClient.ts` (Snapshot), swapped via the `@data` alias
 - `snapshot.config.json` — Snapshot filter (default: grouping contains `DJing`)
 - `scripts/publish-static-site.sh` — snapshot, build and publish the static site to GitHub Pages; needs the checkout
-- `scripts/prod/apple-import` — scheduled export+import job; `macos/com.cratecaddy.apple-import.plist` and `macos/apple-music-export.applescript` are its installed pieces
+- `scripts/apple-import` — scheduled export+import job; `macos/com.cratecaddy.apple-import.plist` and `macos/apple-music-export.applescript` are its installed pieces
 - `cratecaddy publish` — the installed CLI delegates to that script, using `SOURCE_DIR` recorded at install (or `--source`). Publishing needs the checkout; the appliance only holds the built API
 - `cratecaddy rebuild-prod` — build from the checkout, install and restart in one step (also resolves `SOURCE_DIR`)
 - `cratecaddy install` — copies the built runtime; the installed copy cannot install itself, so run it from the checkout or pass `--source`

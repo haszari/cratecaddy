@@ -483,7 +483,7 @@ if data.get("error"):
       cp "$PROJECT_DIR/macos/com.cratecaddy.startup.plist" "$INSTALL_ROOT/macos/"
       cp "$PROJECT_DIR/macos/com.cratecaddy.apple-import.plist" "$INSTALL_ROOT/macos/"
       cp "$PROJECT_DIR/macos/apple-music-export.applescript" "$INSTALL_ROOT/bin/"
-      cp "$PROJECT_DIR/scripts/prod/apple-import" "$INSTALL_ROOT/bin/apple-import"
+      cp "$PROJECT_DIR/scripts/apple-import" "$INSTALL_ROOT/bin/apple-import"
       chmod +x "$INSTALL_ROOT/bin/apple-import"
       rm -rf "$INSTALL_ROOT/src/api"
       # BSD cp -R fails if the destination's parent (…/src) does not exist, so

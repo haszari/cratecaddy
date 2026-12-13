@@ -4,17 +4,23 @@
 # Export the Music app library to XML, validate it, then run the normal
 # importer. Logs every step to the appliance log and to Console.app through
 # logger(1). Never notifies. The lock is shared with the API's bulk export.
+#
+# Installed at ~/.cratecaddy/bin/apple-import for the daily prod job.
+# Run from the checkout for dev testing:
+#   ./scripts/apple-import --verify   export + validate only
+#   ./scripts/apple-import --dev      export + import into dev
+# The checkout form refuses to import prod.
 
 set -uo pipefail
 
 BIN_DIR="$(cd -P "$(dirname "$0")" && pwd)"
 INSTALL_ROOT="$(dirname "$BIN_DIR")"
 
-# Installed runtime: ~/.cratecaddy/bin/apple-import. Checkout: <repo>/scripts/prod/apple-import.
+# Installed runtime: ~/.cratecaddy/bin/apple-import. Checkout: <repo>/scripts/apple-import.
 # The checkout form exists so the job can be exercised against dev without installing.
-CHECKOUT_CLI="$INSTALL_ROOT/../scripts/prod/cratecaddy"
-if [ -d "$INSTALL_ROOT/../src/api" ] && [ -f "$CHECKOUT_CLI" ]; then
-  INSTALL_ROOT="$(cd "$INSTALL_ROOT/.." && pwd)"
+IS_CHECKOUT=0
+if [ -d "$INSTALL_ROOT/src/api" ] && [ -f "$INSTALL_ROOT/scripts/prod/cratecaddy" ]; then
+  IS_CHECKOUT=1
   CLI="$INSTALL_ROOT/scripts/prod/cratecaddy"
 else
   CLI="$INSTALL_ROOT/bin/cratecaddy"
@@ -35,13 +41,21 @@ KEEP_EXPORTS="${APPLE_IMPORT_KEEP:-7}"
 WAIT_MINUTES="${APPLE_IMPORT_WAIT_MINUTES:-15}"
 
 VERIFY_ONLY=0
-IMPORT_ENV="prod"
+DEFAULT_IMPORT_ENV="prod"
+[ "$IS_CHECKOUT" = 1 ] && DEFAULT_IMPORT_ENV="dev"
+IMPORT_ENV="$DEFAULT_IMPORT_ENV"
 for arg in "$@"; do
   case "$arg" in
     --verify) VERIFY_ONLY=1 ;;
     --dev) IMPORT_ENV="dev" ;;
+    --prod) IMPORT_ENV="prod" ;;
   esac
 done
+
+if [ "$IS_CHECKOUT" = 1 ] && [ "$IMPORT_ENV" = "prod" ] && [ "$VERIFY_ONLY" = 0 ]; then
+  echo "ERROR: the checkout job only imports dev. Use the installed runtime for prod." >&2
+  exit 1
+fi
 
 mkdir -p "$IMPORT_DIR" "$(dirname "$LOCK_FILE")"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"

@@ -120,8 +120,8 @@ cratecaddy schedule-apple-import off
 To test the full export→import job against the **dev** database, run it from the checkout:
 
 ```bash
-./scripts/prod/apple-import --verify   # export + validate only
-./scripts/prod/apple-import --dev      # export then import into dev
+./scripts/apple-import --verify   # export + validate only
+./scripts/apple-import --dev      # export then import into dev
 ```
 
 No install or schedule is involved. Output goes to `<checkout>/imports/`, `<checkout>/apple-import.log` and `<checkout>/apple-import-state.json` (gitignored); the Apple job lock is shared with the API in `~/.cratecaddy/apple-jobs.lock`. After installing the runtime, `cratecaddy schedule-apple-import run-now --dev` does the same through the installed copy. The scheduled plist always targets prod.

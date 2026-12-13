@@ -288,7 +288,7 @@ APPLE_IMPORT_TIME=04:00
 ### Files
 
 - `macos/com.cratecaddy.apple-import.plist` — `StartCalendarInterval`, `LimitLoadToSessionType: Aqua`, `RunAtLoad: false`, `PATH`, `LANG`, placeholders for time, CLI path, log.
-- `scripts/prod/apple-import` — the job script, installed to `~/.cratecaddy/bin/apple-import`.
+- `scripts/apple-import` — the job script, installed to `~/.cratecaddy/bin/apple-import`.
 - `cratecaddy install` copies both; `uninstall` removes the agent.
 
 ### Job behaviour
