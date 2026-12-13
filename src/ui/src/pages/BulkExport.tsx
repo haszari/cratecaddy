@@ -1,6 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
 import {
   fetchExportSession,
   fetchExportSessions,
@@ -10,6 +9,8 @@ import {
   stopExport,
 } from '@data';
 import type { AppleMusicCopy, ExportSession, PendingExportSong, Song } from '../types';
+import FilterBar from '../components/FilterBar';
+import BasePageCriteria from '../components/BasePageCriteria';
 import { camelotToMusicalKey } from '@cratecaddy-api/musicalKey';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import './BulkExport.scss';
@@ -237,8 +238,8 @@ export default function BulkExport() {
 
   return (
     <div className="BulkExport">
-      <Link to="/" className="BulkExport-back">← Home</Link>
-      <h1 className="BulkExport-title">Bulk export to Apple Music</h1>
+      <FilterBar genreNot={[]} onRemoveExclude={() => {}} readOnly />
+      <BasePageCriteria heading="Bulk export to Apple Music" />
 
       <section className="BulkExport-section">
         <div className="BulkExport-heading-row">
