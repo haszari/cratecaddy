@@ -109,17 +109,17 @@ docker compose up -d
 Import music library metadata from Apple Music. 
 
 - In Apple Music: `File > Library > Export Library` - generates xml file. 
-- `cd src/api && npm run import:applemusic ~/Music/Music/Library.xml` to import xml file.
+- `cd src/api && npm run import:apple-music-xml ~/Music/Music/Library.xml` to import xml file.
 
 This will import all song metadata with grouping containing `DJing` or `Listening`, and any songs with favourite star/heart.
 
 The daily job does the export and import for you:
 
-- `cratecaddy schedule-apple-import on` — verify and enable the daily import
+- `cratecaddy schedule-apple-import on` — verify and enable the daily export and import
 - `cratecaddy schedule-apple-import status` / `off` / `run-now`
-- `./scripts/apple-import --dev` — run the same job from the checkout into the dev database
+- `./scripts/apple-export-import --dev` — run the same job from the checkout into the dev database
 
-See [Scheduled Apple Music import](./PRODUCTION.md#scheduled-apple-music-import).
+See [Scheduled Apple Music export and import](./PRODUCTION.md#scheduled-apple-music-export-and-import).
 
 ### Import data from djay Pro
 
@@ -131,12 +131,12 @@ Import from a djay Pro CSV export.
 
 Import scripts are the same in dev and prod — one source of truth. The entry points differ only in what they export and which database they target:
 
-- `npm run import:applemusic <file>` / `npm run import:djaypro <file>` — lowest-level dev import of an existing file; the CLI calls these.
-- `cratecaddy import dev apple <file>` — the same dev import through the appliance CLI.
-- `./scripts/apple-import --dev` — export the current Music library, then import it into dev. No install required.
-- `cratecaddy schedule-apple-import ...` — scheduled prod import (see [PRODUCTION.md](./PRODUCTION.md)).
+- `npm run import:apple-music-xml <file>` / `npm run import:djaypro <file>` — lowest-level dev import of an existing file; the CLI calls these.
+- `cratecaddy import-xml dev apple <file>` — the same dev import through the appliance CLI.
+- `./scripts/apple-export-import --dev` — export the current Music library, then import it into dev. No install required.
+- `cratecaddy schedule-apple-import ...` — scheduled prod export and import (see [PRODUCTION.md](./PRODUCTION.md)).
 
-`npm run import:applemusic` is not a separate interface; it is the script entry point used by the CLI and the scheduled job.
+`npm run import:apple-music-xml` is not a separate interface; it is the script entry point used by the CLI and the scheduled job.
 
 Songs are matched by Apple Music persistent ID first, then artist + title + duration. The import is a merge and is safe to run repeatedly. Edits that have not been exported yet are preserved: import refreshes provenance, favourite and additive genres/grouping, but does not overwrite the edited single-value fields.
 

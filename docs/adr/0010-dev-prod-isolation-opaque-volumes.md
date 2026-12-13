@@ -13,7 +13,7 @@ Dev and prod are fully isolated:
 
 Container names and volume names carry a `-prod`/`-dev` suffix so Docker never sees a name collision, and both can run simultaneously. Each environment resolves `MONGO_PORT` from its own config, so host port bindings never clash. The compose files interpolate `${MONGO_PORT}` rather than hardcoding a value.
 
-MongoDB data lives in Docker **named volumes**, not a host folder. There is no `CRATECADDY_DATA` config knob and no bind mount: the data is opaque Mongo state (WiredTiger files) that a human can't read, so surfacing it invites confusion. Backups and restores go through `cratecaddy import` or `docker volume` operations.
+MongoDB data lives in Docker **named volumes**, not a host folder. There is no `CRATECADDY_DATA` config knob and no bind mount: the data is opaque Mongo state (WiredTiger files) that a human can't read, so surfacing it invites confusion. Backups and restores go through `cratecaddy import-xml` or `docker volume` operations.
 
 Rejected alternatives:
 

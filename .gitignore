@@ -7,6 +7,6 @@ node_modules/
 
 # Local scheduled-import output when the job runs from the checkout
 /imports/
-/apple-import.log
-/apple-import-state.json
-/.apple-import-output.*
+/apple-export-import.log
+/apple-export-import-state.json
+/.apple-export-import-output.*

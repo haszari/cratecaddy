@@ -69,7 +69,7 @@ Maps every entry point (UI screen + CLI command) to its user actions, then to on
 - rebuild-prod — rebuild from checkout, install, restart
 
 ### Bring music in — import
-- `cratecaddy import [dev|prod] [apple|djay] <file>` — import Apple Music XML / djay Pro CSV
+- `cratecaddy import-xml [dev|prod] [apple|djay] <file>` — import Apple Music XML / djay Pro CSV
 - `npm run import:rekordbox <xml>` — experimental Rekordbox import
 
 ### Publish / maintenance
@@ -85,7 +85,7 @@ Maps every entry point (UI screen + CLI command) to its user actions, then to on
 
 ### Curate (manage collection: edit, bring in, sync out)
 - Edit `/edit-metadata` screen (single + bulk edit, history)
-- `cratecaddy import [dev|prod] [apple|djay] <file>` / `npm run import:rekordbox`
+- `cratecaddy import-xml [dev|prod] [apple|djay] <file>` / `npm run import:rekordbox`
 - Save to Apple Music (single + batch)
 - Favourited `/favourited` — process / review list while curating
 

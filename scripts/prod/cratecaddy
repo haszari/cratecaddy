@@ -11,15 +11,15 @@ set -e
 #   status                               Show status (and version if running)
 #   logs                                 Tail API log file
 #   version                              Show status and version (alias of status)
-#   import [prod|dev] [apple|djay] <file>  Import music metadata
-#   schedule-apple-import on|off|status|run-now [--dev]  Daily Apple Music import
+#   import-xml [prod|dev] [apple|djay] <file>  Import an existing XML/CSV file
+#   schedule-apple-import on|off|status|run-now [--dev]  Daily Apple Music export+import
 #   publish [options]                    Publish the static site (needs the checkout)
 #   rebuild-prod [--source <dir>]        Build from the checkout, install, restart
 #   install [--source <dir>]             Install/update runtime to ~/.cratecaddy
 #   uninstall                            Remove auto-start + PATH, stop services
 #
 # Config (all optional, sourced from ~/.cratecaddy/config.env)
-#   CRATECADDY_ENV  prod|dev   default target for `import` (default: prod)
+#   CRATECADDY_ENV  prod|dev   default target for `import-xml` (default: prod)
 #   API_PORT        prod API port (default: 5225)
 #   MONGO_PORT      prod Mongo host port (default: 5227)
 #   CRATECADDY_LOG  API log file (default: ~/.cratecaddy/cratecaddy.log)
@@ -261,7 +261,7 @@ if data.get("error"):
     else
       echo "CrateCaddy is not running."
     fi
-    if [ -f "$HOME/Library/LaunchAgents/com.cratecaddy.apple-import.plist" ]; then
+    if [ -f "$HOME/Library/LaunchAgents/com.cratecaddy.apple-export-import.plist" ]; then
       echo "Scheduled Apple import: on"
     else
       echo "Scheduled Apple import: off"
@@ -273,8 +273,8 @@ if data.get("error"):
   logs)
     tail -f "$LOG_FILE"
     ;;
-  import)
-    # Consume the "import" subcommand word so $1 becomes the first real arg.
+  import-xml)
+    # Consume the "import-xml" subcommand word so $1 becomes the first real arg.
     shift
     # Target environment. Explicit positional arg wins; otherwise the
     # CRATECADDY_ENV prop from config (prod for the installed daemon).
@@ -316,7 +316,7 @@ if data.get("error"):
     echo "Importing to $ENV_TARGET ($MONGODB_URI) via $IMPORT_SOURCE..."
     cd "$PROJECT_DIR/src/api"
     case "$IMPORT_SOURCE" in
-      apple) npm run import:applemusic "$@" ;;
+      apple) npm run import:apple-music-xml "$@" ;;
       djay)  npm run import:djaypro "$@" ;;
     esac
     ;;
@@ -463,10 +463,10 @@ if data.get("error"):
       chmod +x "$INSTALL_ROOT/bin/cratecaddy"
       cp "$PROJECT_DIR/docker-compose.yml" "$PROJECT_DIR/docker-compose.prod.yml" "$INSTALL_ROOT/"
       cp "$PROJECT_DIR/macos/com.cratecaddy.startup.plist" "$INSTALL_ROOT/macos/"
-      cp "$PROJECT_DIR/macos/com.cratecaddy.apple-import.plist" "$INSTALL_ROOT/macos/"
+      cp "$PROJECT_DIR/macos/com.cratecaddy.apple-export-import.plist" "$INSTALL_ROOT/macos/"
       cp "$PROJECT_DIR/macos/apple-music-export.applescript" "$INSTALL_ROOT/bin/"
-      cp "$PROJECT_DIR/scripts/apple-import" "$INSTALL_ROOT/bin/apple-import"
-      chmod +x "$INSTALL_ROOT/bin/apple-import"
+      cp "$PROJECT_DIR/scripts/apple-export-import" "$INSTALL_ROOT/bin/apple-export-import"
+      chmod +x "$INSTALL_ROOT/bin/apple-export-import"
       rm -rf "$INSTALL_ROOT/src/api"
       # BSD cp -R fails if the destination's parent (…/src) does not exist, so
       # pre-create it and copy the contents rather than the directory itself.
@@ -518,8 +518,8 @@ if data.get("error"):
   uninstall)
     launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cratecaddy.startup.plist 2>/dev/null || true
     rm -f ~/Library/LaunchAgents/com.cratecaddy.startup.plist
-    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cratecaddy.apple-import.plist 2>/dev/null || true
-    rm -f ~/Library/LaunchAgents/com.cratecaddy.apple-import.plist
+    launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.cratecaddy.apple-export-import.plist 2>/dev/null || true
+    rm -f ~/Library/LaunchAgents/com.cratecaddy.apple-export-import.plist
     stop_api
     docker compose -f "$PROJECT_DIR/docker-compose.yml" -f "$PROJECT_DIR/docker-compose.prod.yml" down 2>/dev/null || true
     # Remove the PATH line added by install (leave the rest of ~/.zshrc alone).
@@ -532,13 +532,13 @@ if data.get("error"):
   schedule-apple-import)
     shift
     ACTION="${1:-status}"
-    IMPORT_SCRIPT="$INSTALL_ROOT/bin/apple-import"
-    IMPORT_LOG="$INSTALL_ROOT/apple-import.log"
-    IMPORT_TEMPLATE="$INSTALL_ROOT/macos/com.cratecaddy.apple-import.plist"
-    IMPORT_PLIST="$HOME/Library/LaunchAgents/com.cratecaddy.apple-import.plist"
-    VERIFY_LABEL="com.cratecaddy.apple-import.verify"
+    IMPORT_SCRIPT="$INSTALL_ROOT/bin/apple-export-import"
+    IMPORT_LOG="$INSTALL_ROOT/apple-export-import.log"
+    IMPORT_TEMPLATE="$INSTALL_ROOT/macos/com.cratecaddy.apple-export-import.plist"
+    IMPORT_PLIST="$HOME/Library/LaunchAgents/com.cratecaddy.apple-export-import.plist"
+    VERIFY_LABEL="com.cratecaddy.apple-export-import.verify"
     VERIFY_PLIST="$HOME/Library/LaunchAgents/${VERIFY_LABEL}.plist"
-    STATE_FILE="$INSTALL_ROOT/apple-import-state.json"
+    STATE_FILE="$INSTALL_ROOT/apple-export-import-state.json"
 
     state_field() {
       [ -f "$STATE_FILE" ] || return 0
@@ -648,7 +648,7 @@ PLIST
         launchctl bootout "gui/$(id -u)" "$IMPORT_PLIST" 2>/dev/null || true
         launchctl bootstrap "gui/$(id -u)" "$IMPORT_PLIST"
         echo "Scheduled Apple import enabled daily at ${APPLE_IMPORT_TIME:-04:00}."
-        echo "Run 'cratecaddy schedule-apple-import run-now' to import immediately."
+        echo "Run 'cratecaddy schedule-apple-import run-now' to run it immediately."
         ;;
       off)
         launchctl bootout "gui/$(id -u)" "$IMPORT_PLIST" 2>/dev/null || true
@@ -656,7 +656,7 @@ PLIST
         echo "Scheduled Apple import disabled."
         ;;
       status)
-        if launchctl print "gui/$(id -u)/com.cratecaddy.apple-import" >/dev/null 2>&1; then
+        if launchctl print "gui/$(id -u)/com.cratecaddy.apple-export-import" >/dev/null 2>&1; then
           echo "Scheduled Apple import: on (daily at ${APPLE_IMPORT_TIME:-04:00})"
         else
           echo "Scheduled Apple import: off"
@@ -703,9 +703,10 @@ PY
     echo "  restart           Restart all services"
     echo "  status            Check if CrateCaddy is running"
     echo "  logs              Tail API log file"
-    echo "  import <path>     Import from Apple Music XML (default)"
-    echo "  import djay <csv> Import from djay Pro CSV export"
-    echo "  schedule-apple-import on|off|status|run-now [--dev]  Daily Apple Music import"
+    echo "  import-xml <file>          Import an existing Apple Music XML (prod)"
+    echo "  import-xml dev apple <file>  Import an existing Apple Music XML into dev"
+    echo "  import-xml djay <csv>      Import from djay Pro CSV export"
+    echo "  schedule-apple-import on|off|status|run-now [--dev]  Daily Apple Music export+import"
     echo "  rebuild-prod      Build from the checkout, install and restart"
     echo "  publish           Build the static site (add --publish-to-github to deploy)"
     echo "  install [--source <dir>]  Install or update runtime to ~/.cratecaddy"
