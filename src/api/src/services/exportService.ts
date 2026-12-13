@@ -185,6 +185,7 @@ async function runSession(session: IExportSession, songIds: string[]): Promise<v
       }
     }
   } catch (error) {
+    console.error('[export] session failed:', error);
     aborted = true;
     abortCode = 'writeFailed';
     abortMessage = error instanceof Error ? error.message : 'Unknown export error';
