@@ -66,7 +66,7 @@ An import script reads metadata from an external source (Apple Music XML, Rekord
 
 - **Matching**: Apple Music persistent ID first, then normalized artist + title + duration.
 - **Clean Song**: imported editable values become current; `lastImportedAt` advances.
-- **Dirty Song**: editable single-value fields (`bpm`, `keyCamelot`, `rating`, `year`, `album`) keep their local values; `genres` and `grouping` still union-merge; `favorite` still comes from Apple; provenance (`sources`, `appleMusicIds`, `duration`) still refreshes; `lastImportedAt` does not advance.
+- **Dirty Song**: editable single-value fields (`bpm`, `keyCamelot`, `rating`, `year`) keep their local values; `genres` and `grouping` still union-merge; `favorite` and `album` still come from Apple; provenance (`sources`, `appleMusicIds`, `duration`) still refreshes; `lastImportedAt` does not advance.
 - Imports never update `title` or `artist`.
 
 ## Manual edit

@@ -236,13 +236,15 @@ export class SongService {
         song.favorite = songData.favorite;
       }
 
-      // Single-value fields only follow Apple when the Song has no unsynced edits.
+      // Album is not editable in CrateCaddy, so it always follows Apple.
+      mergeField(song.album, songData.album, (v) => { song.album = v; }, incomingDate, existingDate);
+
+      // Single-value editable fields only follow Apple when the Song has no unsynced edits.
       if (!songIsDirty) {
         mergeField(song.bpm, songData.bpm, (v) => { song.bpm = v; }, incomingDate, existingDate);
         mergeField(song.keyCamelot, songData.keyCamelot, (v) => { song.keyCamelot = v; }, incomingDate, existingDate);
         mergeField(song.rating, songData.rating, (v) => { song.rating = v; }, incomingDate, existingDate);
         mergeField(song.year, songData.year, (v) => { song.year = v; }, incomingDate, existingDate);
-        mergeField(song.album, songData.album, (v) => { song.album = v; }, incomingDate, existingDate);
         song.lastImportedAt = importedAt;
       }
 
