@@ -41,4 +41,3 @@ Helpful text hints when no songs found - e.g. explain current tag filter,Explore
 "Song page: Show related, similar or suggested songs to play next (with hints such as nearby tempo and key)",Perform,feature,M,,
 Consolidate scattered hardcoded colours and sizes into CSS design tokens (shared theming layer),Platform,improvement,M,,
 Static site: repeated / infinite reload on homepage,Explore,bug,S
-"Show where CrateCaddy and Apple Music currently disagree without exporting — a read-only comparison, so edits made elsewhere or before sync tracking are not silently invisible",Curate,feature,M,,
