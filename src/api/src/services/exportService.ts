@@ -1,7 +1,7 @@
 import { Song, ISong } from '../models/Song.js';
 import { HistoryEntry } from '../models/History.js';
 import { ExportSession, IExportSession } from '../models/ExportSession.js';
-import { dirtyFilter, exportableFilter, lastInSyncAt } from '../helpers/dirty.js';
+import { dirtyFilter, exportableFilter, lastAppleMusicMatchAt } from '../helpers/dirty.js';
 import {
   acquireAppleJobLock,
   AppleJobLockError,
@@ -20,6 +20,8 @@ export interface ExportDelta {
 export interface PendingExportSong {
   song: Record<string, unknown>;
   delta: ExportDelta[];
+  /** Null when no import/export has yet established what Apple last saw. */
+  baselineAt: Date | null;
 }
 
 type ExportErrorCode =
@@ -140,7 +142,7 @@ async function runSession(session: IExportSession, songIds: string[]): Promise<v
           { _id: song._id, lastEditedAt: capturedEditedAt },
           {
             $set: {
-              lastExportedAt: attemptedAt,
+              exportedToAppleMusicAt: attemptedAt,
               lastExportAttemptAt: attemptedAt,
               lastExportSessionId: session._id,
               lastExportOutcome: 'ok',
@@ -362,7 +364,7 @@ export class ExportService {
     const data = await Promise.all(
       songs.map(async (song) => ({
         song: this.shapeSong(song),
-        delta: await this.computeDelta(song),
+        ...(await this.computeDelta(song)),
       })),
     );
 
@@ -390,8 +392,8 @@ export class ExportService {
         filePath: source.filePath,
       })),
       lastEditedAt: song.lastEditedAt,
-      lastImportedAt: song.lastImportedAt,
-      lastExportedAt: song.lastExportedAt,
+      importedFromAppleMusicAt: song.importedFromAppleMusicAt,
+      exportedToAppleMusicAt: song.exportedToAppleMusicAt,
       lastExportAttemptAt: song.lastExportAttemptAt,
       lastExportOutcome: song.lastExportOutcome,
       lastExportSessionId: song.lastExportSessionId,
@@ -400,12 +402,15 @@ export class ExportService {
     };
   }
 
-  private async computeDelta(song: ISong): Promise<ExportDelta[]> {
-    const baselineAt = lastInSyncAt(song);
-    if (!baselineAt) return [];
+  private async computeDelta(song: ISong): Promise<{
+    delta: ExportDelta[];
+    baselineAt: Date | null;
+  }> {
+    const baselineAt = lastAppleMusicMatchAt(song);
+    if (!baselineAt) return { delta: [], baselineAt: null };
 
     const revision = await findRevisionAtOrBefore(String(song._id), baselineAt);
-    if (!revision) return [];
+    if (!revision) return { delta: [], baselineAt };
 
     const delta: ExportDelta[] = [];
     for (const field of EDITABLE_FIELDS) {
@@ -415,7 +420,7 @@ export class ExportService {
         delta.push({ field, from, to });
       }
     }
-    return delta;
+    return { delta, baselineAt };
   }
 }
 

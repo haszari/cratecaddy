@@ -35,7 +35,6 @@ Music metadata explorer with genre tag clouds. Two independent packages under `s
 | api | `npm run inspect:library <cmd>` | Library checks: `count`, `sample`, `with-key`, `sources`, `duplicates`, `search:term` |
 | api | `npm run snapshot` | Writes `src/ui/public/data/snapshot-<sha8>.json`; needs MongoDB. See `snapshot.config.json` |
 | api | `npm run check:static-site-matches-app` | Checks the static site and the app return the same songs for a query matrix; needs MongoDB with data |
-| api | `npm run backfill:import-state` | Sets `lastImportedAt` for Songs created before dirty tracking; idempotent |
 | ui | `npm run dev` | `vite` (serves on port from `src/ui/.env`) |
 | ui | `npm run build` | `tsc -b && vite build` (API shell → `dist/`) |
 | ui | `npm run dev:static` | Static site at `/cratecaddy/`; requires a Snapshot |
@@ -51,7 +50,7 @@ Music metadata explorer with genre tag clouds. Two independent packages under `s
 - Two filter implementations exist on purpose (ADR-0014): Mongo (`buildSongFilter`) for the API and pure JS (`songQuery`) for the static site build. New filters must be added to both and to the parity matrix.
 - API routes: `GET /health` (end-to-end: database state, song count, newest `updatedAt`), `GET /api/songs`, `GET /api/songs/stats/genres`, CRUD by `:id`, and `/api/exports/*` (status, start, stop, pending, sessions)
 - Song model has a **pre-save hook** that auto-normalizes `artistTitleNormalized`/`genres` and stamps `lastEditedAt`, plus a **post-save hook** that writes History. Every metadata write gets a revision; sync-only updates do not.
-- Dirty is derived: `lastEditedAt > max(lastImportedAt, lastExportedAt)`. There is no stored flag. Imports preserve editable fields on dirty Songs and never advance `lastImportedAt` without taking Apple values.
+- Dirty is derived: `lastEditedAt > max(importedFromAppleMusicAt, exportedToAppleMusicAt)`. There is no stored flag. Imports preserve editable fields on dirty Songs and never advance `importedFromAppleMusicAt` without taking Apple values.
 - History is append-only. Successful exports add the session ID to the captured revision's `exportSessionIds`; they do not duplicate snapshots.
 - Apple Music export lives in `src/api/src/services/appleMusicExport.ts`: static AppleScript fed by argv, all `appleMusicIds`, every field written (empty clears), read-back verification. One Apple job at a time via `~/.cratecaddy/apple-jobs.lock`.
 - Merge logic in `songService.upsertSongWithMerge` matches on normalized artist+title+duration (±2s tolerance)

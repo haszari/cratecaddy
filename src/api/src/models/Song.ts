@@ -37,8 +37,8 @@ export interface ISong extends Document {
                                   // Used for cross-source matching.
   sources: ISource[];
   lastEditedAt?: Date; // Last change to an editable field
-  lastImportedAt?: Date; // Last import that took editable values from Apple Music
-  lastExportedAt?: Date; // Last complete, verified export to Apple Music
+  importedFromAppleMusicAt?: Date; // Last import that took editable values from Apple Music
+  exportedToAppleMusicAt?: Date; // Last complete, verified export to Apple Music
   lastExportSessionId?: Types.ObjectId;
   lastExportAttemptAt?: Date;
   lastExportOutcome?: 'ok' | 'failed' | 'skipped';
@@ -167,10 +167,10 @@ const songSchema = new Schema<ISong>(
       type: Date,
       index: true,
     },
-    lastImportedAt: {
+    importedFromAppleMusicAt: {
       type: Date,
     },
-    lastExportedAt: {
+    exportedToAppleMusicAt: {
       type: Date,
     },
     lastExportSessionId: {

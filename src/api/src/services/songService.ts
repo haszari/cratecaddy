@@ -245,7 +245,7 @@ export class SongService {
         mergeField(song.keyCamelot, songData.keyCamelot, (v) => { song.keyCamelot = v; }, incomingDate, existingDate);
         mergeField(song.rating, songData.rating, (v) => { song.rating = v; }, incomingDate, existingDate);
         mergeField(song.year, songData.year, (v) => { song.year = v; }, incomingDate, existingDate);
-        song.lastImportedAt = importedAt;
+        song.importedFromAppleMusicAt = importedAt;
       }
 
       // appleMusicIds: accumulate
@@ -299,7 +299,7 @@ export class SongService {
       favorite: songData.favorite,
       canonicalAppleMusicId: songData.appleMusicId || source.appleMusicId,
       appleMusicIds: source.appleMusicId ? [source.appleMusicId] : [],
-      lastImportedAt: importedAt,
+      importedFromAppleMusicAt: importedAt,
       sources: [{
         sourceType: source.sourceType,
         format: source.format,

@@ -116,7 +116,7 @@ UI (`http://localhost:5325`):
 - [ ] History panel shows the new entry with a diff
 - [ ] Edit a Song; Home header → **Bulk export to Apple Music** shows it under Pending with the expected field delta
 - [ ] Only with a disposable track: start the export, confirm progress/status and that Music.app has the new values; confirm Export history lists the session and the Song leaves Pending
-- [ ] Edit a Song, run an import, confirm the edit survives (dirty Song keeps editable values) and `lastImportedAt` does not advance
+- [ ] Edit a Song, run an import, confirm the edit survives (dirty Song keeps editable values) and `importedFromAppleMusicAt` does not advance
 
 ## 2. App — production appliance
 

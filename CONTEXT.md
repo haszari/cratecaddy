@@ -17,11 +17,11 @@ The top-level fields on Song (`title`, `artist`, `album`, `duration`, `genres`, 
 A Song is **dirty** when it has a local edit that has not been exported to Apple Music. Dirty is derived from timestamps, not stored as a flag:
 
 - `lastEditedAt` — last change to an editable field (`title`, `artist`, `genres`, `grouping`, `bpm`, `keyCamelot`, `rating`, `year`).
-- `lastImportedAt` — last import that took editable values from Apple Music.
-- `lastExportedAt` — last complete, verified export to every Apple Music copy.
+- `importedFromAppleMusicAt` — last import that took editable values from Apple Music.
+- `exportedToAppleMusicAt` — last complete, verified export to every Apple Music copy.
 
 ```
-dirty = lastEditedAt > max(lastImportedAt, lastExportedAt)
+dirty = lastEditedAt > max(importedFromAppleMusicAt, exportedToAppleMusicAt)
 ```
 
 `favorite` is Apple-owned: it is imported, never exported, and never makes a Song dirty. `album` is imported and shown, never edited or exported.
@@ -65,8 +65,8 @@ Auto-computed from `artist` + `title` during pre-save. Used for matching during 
 An import script reads metadata from an external source (Apple Music XML, Rekordbox XML, djay Pro CSV) and writes it to the database. Each import session pushes one History entry per song.
 
 - **Matching**: Apple Music persistent ID first, then normalized artist + title + duration.
-- **Clean Song**: imported editable values become current; `lastImportedAt` advances.
-- **Dirty Song**: editable single-value fields (`bpm`, `keyCamelot`, `rating`, `year`) keep their local values; `genres` and `grouping` still union-merge; `favorite` and `album` still come from Apple; provenance (`sources`, `appleMusicIds`, `duration`) still refreshes; `lastImportedAt` does not advance.
+- **Clean Song**: imported editable values become current; `importedFromAppleMusicAt` advances.
+- **Dirty Song**: editable single-value fields (`bpm`, `keyCamelot`, `rating`, `year`) keep their local values; `genres` and `grouping` still union-merge; `favorite` and `album` still come from Apple; provenance (`sources`, `appleMusicIds`, `duration`) still refreshes; `importedFromAppleMusicAt` does not advance.
 - Imports never update `title` or `artist`.
 
 ## Manual edit
@@ -85,10 +85,11 @@ Library → Apple Music. The write surface is **Bulk export to Apple Music** (`/
 - **Targets**: every `appleMusicIds` entry. Keeping all format copies (AIFF, mp3, streaming) consistent is the point of the app; writes are never limited to a canonical copy.
 - **Payload**: `title`, `artist`, `genres` (comma-joined), `grouping` (comma-joined), `bpm`, `rating` (0–100), `year`, and the musical key in `comment`. `album` and `favorite` are not written. Empty values clear the Apple field (`""`, or `0` for numbers).
 - **Verification**: after writing, the exporter reads the values back. A Song is exported only when every target is found, written and verified.
-- **Guard**: `lastExportedAt` is written only if `lastEditedAt` still matches the value captured before the write. An edit during the export leaves the Song dirty.
+- **Guard**: `exportedToAppleMusicAt` is written only if `lastEditedAt` still matches the value captured before the write. An edit during the export leaves the Song dirty.
 - **Sessions**: each `start` creates an `ExportSession` (counts, status, abort reason). One session at a time. Stale running sessions become `interrupted` on API start.
 - **Errors**: persisted on the Song as `lastExportOutcome`, `lastExportErrorCode` and `lastExportErrorMessage` (`noAppleMusicId`, `trackNotFound`, `timeout`, `musicUnavailable`, `permissionDenied`, `writeFailed`, `verificationFailed`). Failed Songs stay dirty and are retried by the next start.
 - **History marker**: a successful export adds the session ID to the captured History revision's `exportSessionIds`. The revision snapshot is the payload that was written, so repeated exports share one snapshot instead of duplicating it.
+- **Delta**: current editable values versus the History revision at or before `max(importedFromAppleMusicAt, exportedToAppleMusicAt)`. When no baseline exists, the UI says so rather than claiming nothing changed.
 - **Lock**: one Apple job at a time, shared with scheduled import (`~/.cratecaddy/apple-jobs.lock`).
 
 ### Field mapping

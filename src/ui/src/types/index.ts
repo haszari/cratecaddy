@@ -33,8 +33,8 @@ export interface Song {
   appleMusicIds?: string[];
   sources: ISource[];
   lastEditedAt?: string;
-  lastImportedAt?: string;
-  lastExportedAt?: string;
+  importedFromAppleMusicAt?: string;
+  exportedToAppleMusicAt?: string;
   lastExportAttemptAt?: string;
   lastExportOutcome?: 'ok' | 'failed' | 'skipped';
   lastExportSessionId?: string;
@@ -51,6 +51,8 @@ export interface ExportDelta {
 export interface PendingExportSong {
   song: Song;
   delta: ExportDelta[];
+  /** Null when no import/export has yet established what Apple last saw. */
+  baselineAt?: string | null;
 }
 
 export interface ExportSession {

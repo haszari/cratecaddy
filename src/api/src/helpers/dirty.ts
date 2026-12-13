@@ -1,10 +1,10 @@
 import type { FilterQuery } from 'mongoose';
 import type { ISong } from '../models/Song.js';
 
-export type DirtyFields = Pick<ISong, 'lastEditedAt' | 'lastImportedAt' | 'lastExportedAt'>;
+export type DirtyFields = Pick<ISong, 'lastEditedAt' | 'importedFromAppleMusicAt' | 'exportedToAppleMusicAt'>;
 
-export function lastInSyncAt(song: DirtyFields): Date | null {
-  const times = [song.lastImportedAt, song.lastExportedAt]
+export function lastAppleMusicMatchAt(song: DirtyFields): Date | null {
+  const times = [song.importedFromAppleMusicAt, song.exportedToAppleMusicAt]
     .filter((date): date is Date => date instanceof Date)
     .map((date) => date.getTime());
   if (times.length === 0) return null;
@@ -17,7 +17,7 @@ export function lastInSyncAt(song: DirtyFields): Date | null {
  */
 export function isDirty(song: DirtyFields): boolean {
   if (!(song.lastEditedAt instanceof Date)) return false;
-  const syncedAt = lastInSyncAt(song);
+  const syncedAt = lastAppleMusicMatchAt(song);
   return syncedAt === null || song.lastEditedAt.getTime() > syncedAt.getTime();
 }
 
@@ -29,8 +29,8 @@ export function dirtyFilter(): FilterQuery<ISong> {
         { $ifNull: ['$lastEditedAt', new Date(0)] },
         {
           $max: [
-            { $ifNull: ['$lastImportedAt', new Date(0)] },
-            { $ifNull: ['$lastExportedAt', new Date(0)] },
+            { $ifNull: ['$importedFromAppleMusicAt', new Date(0)] },
+            { $ifNull: ['$exportedToAppleMusicAt', new Date(0)] },
           ],
         },
       ],

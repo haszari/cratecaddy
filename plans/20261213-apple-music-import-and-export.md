@@ -50,8 +50,8 @@ Add:
 
 ```ts
 lastEditedAt?: Date          // last edit to an editable field
-lastImportedAt?: Date        // last import that took editable values from Apple
-lastExportedAt?: Date        // last complete, verified export
+importedFromAppleMusicAt?: Date        // last import that took editable values from Apple
+exportedToAppleMusicAt?: Date        // last complete, verified export
 
 lastExportSessionId?: ObjectId
 lastExportAttemptAt?: Date
@@ -66,7 +66,7 @@ lastExportErrorMessage?: string
 
 ```
 lastEditedAt != null
-  && lastEditedAt > max(lastImportedAt ?? epoch, lastExportedAt ?? epoch)
+  && lastEditedAt > max(importedFromAppleMusicAt ?? epoch, exportedToAppleMusicAt ?? epoch)
 ```
 
 Mongo:
@@ -75,8 +75,8 @@ Mongo:
 { $expr: { $gt: [
   { $ifNull: ['$lastEditedAt', new Date(0)] },
   { $max: [
-    { $ifNull: ['$lastImportedAt', new Date(0)] },
-    { $ifNull: ['$lastExportedAt', new Date(0)] },
+    { $ifNull: ['$importedFromAppleMusicAt', new Date(0)] },
+    { $ifNull: ['$exportedToAppleMusicAt', new Date(0)] },
   ]},
 ]}}
 ```
@@ -86,8 +86,6 @@ Mongo:
 **Editable fields** (these set `lastEditedAt`): `title`, `artist`, `genres`, `grouping`, `bpm`, `keyCamelot`, `rating`, `year`.
 
 **Provenance fields** (never set `lastEditedAt`): `sources`, `appleMusicIds`, `canonicalAppleMusicId`, `duration`, `album`, `favorite`, all export-state fields.
-
-**Backfill**: set `lastImportedAt = updatedAt` for existing Songs, so the Library starts clean.
 
 ### History
 
@@ -101,7 +99,7 @@ Mongo:
   - Export-state-only updates do not create revisions.
   - Remove the explicit `pushHistory` calls from `songService` and the import script.
   - This fixes `createSong` and `updateSong` bypassing History.
-- `dateEdited` for an import revision is the same timestamp as `lastImportedAt`.
+- `dateEdited` for an import revision is the same timestamp as `importedFromAppleMusicAt`.
 
 ### ExportSession
 
@@ -128,10 +126,10 @@ Counts only. Membership for a session comes from History (`exportSessionIds`) fo
 Field classes:
 
 - **Provenance**: always refreshed from Apple — `sources`, `appleMusicIds`, `canonicalAppleMusicId`, `duration`, `album`.
-- **Favourite**: always from Apple, including on dirty Songs. Never advances `lastImportedAt`.
+- **Favourite**: always from Apple, including on dirty Songs. Never advances `importedFromAppleMusicAt`.
 - **Editable**:
   - Clean Song → take Apple’s values.
-  - Dirty Song → keep local values for single-value fields; genres/grouping still union-merge; do not advance `lastImportedAt`.
+  - Dirty Song → keep local values for single-value fields; genres/grouping still union-merge; do not advance `importedFromAppleMusicAt`.
   - `title`/`artist` remain untouched (current behaviour, deferred).
 
 ### Bug fixes (in scope)
@@ -139,8 +137,8 @@ Field classes:
 1. Pass `persistentId` to `findMatchingSong` from `import-apple-music.ts`. Prevents duplicate Songs after a local title/artist edit.
 2. Compute `existingDate` from the **previous** sources, excluding the incoming source, so single-value merge can actually fire.
 3. If the incoming value has a date and there is no previous baseline date, incoming wins.
-4. `lastImportedAt` advances only when editable values were taken from Apple.
-5. Favourite updates must not advance `lastImportedAt` for dirty Songs.
+4. `importedFromAppleMusicAt` advances only when editable values were taken from Apple.
+5. Favourite updates must not advance `importedFromAppleMusicAt` for dirty Songs.
 6. All History writes move to the model hook; import no longer calls `pushHistory` directly.
 7. The export marker must not be attached to a mutated revision (append-only History).
 
@@ -148,9 +146,9 @@ Field classes:
 
 - Match: persistent ID first, then `artistTitleNormalized` + duration tolerance.
 - Import source type: `'applemusic'`.
-- Import revision `dateEdited` == `lastImportedAt`.
-- Dirty Songs: apply provenance + favourite + union genres/grouping, skip single-value editable fields, leave `lastImportedAt`.
-- Clean Songs: apply everything, set `lastImportedAt = now`.
+- Import revision `dateEdited` == `importedFromAppleMusicAt`.
+- Dirty Songs: apply provenance + favourite + union genres/grouping, skip single-value editable fields, leave `importedFromAppleMusicAt`.
+- Clean Songs: apply everything, set `importedFromAppleMusicAt = now`.
 - When a dirty Song’s genres/grouping change via union, the model hook creates a revision and bumps `lastEditedAt`; the Song stays dirty.
 
 ### Deferred import debt
@@ -202,9 +200,9 @@ Error codes: `noAppleMusicId`, `trackNotFound`, `timeout`, `musicUnavailable`, `
    - call the writer for all targets
    - append `exportSessionIds` to the captured revision on success
    - conditional update `{ _id, lastEditedAt: captured }`:
-     - success: `lastExportedAt = now`, session id, attempt time, outcome `ok`
-     - failure: attempt time, session id, outcome `failed`, error code/message; leave `lastExportedAt`
-   - if the guard misses (edited during export), do not advance `lastExportedAt`; Song remains dirty
+     - success: `exportedToAppleMusicAt = now`, session id, attempt time, outcome `ok`
+     - failure: attempt time, session id, outcome `failed`, error code/message; leave `exportedToAppleMusicAt`
+   - if the guard misses (edited during export), do not advance `exportedToAppleMusicAt`; Song remains dirty
 6. One attempt per Song per session. Failures stay dirty for the next `start`.
 7. `musicUnavailable` / `permissionDenied` abort the session immediately.
 8. Stop is cooperative, between Songs.
@@ -226,8 +224,8 @@ GET  /api/exports/pending?page&limit
 - `start`: idempotent; no-op when already running; empty queue returns current status.
 - `stop`: sets `stopRequested`; status remains `running` until the current Song finishes.
 - `sessions/:id`: summary + Songs this session exported (from History markers) + failures still pointing at it.
-- `pending`: dirty Songs **with** an Apple ID, oldest edit first, paginated (`limit=100`), each with server-computed delta.
-- Delta baseline: latest History revision at or before `max(lastImportedAt, lastExportedAt)`. Fields: `title`, `artist`, `genres`, `grouping`, `bpm`, `keyCamelot`, `rating`, `year`. Render key as musical key; arrays as tokens. `{ field, from, to }`.
+- `pending`: dirty Songs **with** an Apple ID, oldest edit first, paginated (`limit=100`), each with a server-computed `delta` and `baselineAt` (null when no import/export has established a baseline).
+- Delta baseline: latest History revision at or before `max(importedFromAppleMusicAt, exportedToAppleMusicAt)`. Fields: `title`, `artist`, `genres`, `grouping`, `bpm`, `keyCamelot`, `rating`, `year`. Render key as musical key; arrays as tokens. `{ field, from, to }`.
 - Songs without an Apple ID are excluded from the list and counted as unexportable.
 
 ### UI
@@ -311,10 +309,10 @@ APPLE_IMPORT_TIME=04:00
 ## Props and tests
 
 - `lastEditedAt` is set only by editable-field changes.
-- `lastExportedAt` is set only by a complete, verified, all-target export under the edit guard.
+- `exportedToAppleMusicAt` is set only by a complete, verified, all-target export under the edit guard.
 - History is append-only; an export marker always refers to the revision it was written against.
 - Session docs are an index; deleting them never changes what is dirty.
-- Import never advances `lastImportedAt` without writing editable values from Apple.
+- Import never advances `importedFromAppleMusicAt` without writing editable values from Apple.
 - No notifications.
 
 Testing:
@@ -327,8 +325,8 @@ Testing:
 
 ## Implementation order (waypoint commits when instructed)
 
-1. **Model and History foundation** — Song fields, dirty predicate helper, post-save History hook, append-only History, route `createSong`/`updateSong` through it, backfill `lastImportedAt`, shared types.
-2. **Import fixes** — persistent-ID matching, date-merge fixes, dirty preservation, `lastImportedAt` rules, favourite update guard, remove explicit `pushHistory`.
+1. **Model and History foundation** — Song fields, dirty predicate helper, post-save History hook, append-only History, route `createSong`/`updateSong` through it, shared types.
+2. **Import fixes** — persistent-ID matching, date-merge fixes, dirty preservation, `importedFromAppleMusicAt` rules, favourite update guard, remove explicit `pushHistory`.
 3. **Export writer** — argv AppleScript, clearing, per-target results, verification, timeout; remove old writer.
 4. **Export session service and API** — lock, preflight, session worker, atomic per-Song updates, History markers, status/pending/session endpoints.
 5. **Export page** — route, Home link, status card, needs-export table, delta panel, export history; remove old export controls and endpoints.

@@ -256,8 +256,10 @@ export default function BulkExport() {
                         <td colSpan={8}>
                           <div className="BulkExport-detail">
                             <h3>Changes since last import/export</h3>
-                            {row.delta.length === 0 ? (
-                              <p>No field changes recorded.</p>
+                            {row.delta.length === 0 && !row.baselineAt ? (
+                              <p>No baseline yet — run an import or export first.</p>
+                            ) : row.delta.length === 0 ? (
+                              <p>No field changes since the last import or export.</p>
                             ) : (
                               <dl className="BulkExport-delta">
                                 {row.delta.map((change) => (
