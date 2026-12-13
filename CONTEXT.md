@@ -79,7 +79,7 @@ A user edits Song metadata through the in-app UI. Produces a History entry with 
 
 ## Export (Apple Music)
 
-Library → Apple Music. The write surface is **Bulk export to Apple Music** (`/bulk-export-to-apple-music`), linked from the Home header only. Per-Song and selection export controls are removed; the API remains for re-adding them on the same service later.
+Library → Apple Music. The write surface is **Bulk export to Apple Music** (`/bulk-export-to-apple-music`), linked from the Home header only. Per-Song and selection export controls and their endpoints are removed for now; they can be re-added on the same export service later.
 
 - **Selection**: dirty Songs that have at least one Apple Music ID, oldest edit first.
 - **Targets**: every `appleMusicIds` entry. Keeping all format copies (AIFF, mp3, streaming) consistent is the point of the app; writes are never limited to a canonical copy.

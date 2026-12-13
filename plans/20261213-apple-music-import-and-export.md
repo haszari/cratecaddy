@@ -341,7 +341,7 @@ Testing:
 ## Risks
 
 - TCC identity under launchd (mitigated by verification and fallback).
-- Removing the edit-form export controls is user-visible; git recovery, API remains for re-adding.
+- Removing the edit-form export controls and endpoints is user-visible; the shared export service remains for re-adding them later.
 - History growth after append-only change; compaction deferred.
 - 21k-Song dirty scan; measured acceptable, indexed ordering if needed later.
 - `osascript` write reliability varies by Music version; verification catches silent failures.
