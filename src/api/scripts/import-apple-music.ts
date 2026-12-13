@@ -11,7 +11,7 @@
  *   xmlPath - Path to Library.xml file (optional, defaults to ../../data/Library.xml)
  * 
  * Usage:
- *   npm run import:apple-music-xml [path/to/Library.xml]
+ *   npm run import:apple-music-file [path/to/Library.xml]
  * 
  * Filter:
  *   Only imports songs with "DJing" or "Listening" in the Grouping field,

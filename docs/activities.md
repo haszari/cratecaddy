@@ -27,7 +27,7 @@ Manage the collection. Bring music in (import), define tag conventions and rules
 
 In the app:
 
-- **Import (CLI)** — bring music in. `cratecaddy import-xml [apple|djay] <file>`, `npm run import:rekordbox <xml>`.
+- **Import (CLI)** — bring music in. `cratecaddy import-file [apple|djay] <file>`, `npm run import:rekordbox-file <xml>`.
 - **Edit `/edit-metadata`** — edit a single song, or edit tags for multiple songs at once (bulk). Edit history, keyboard shortcuts.
 - **Save to Apple Music** — write edited metadata back to Apple Music, one song or a batch.
 - **Favourited `/favourited`** — starred songs, used as a process / review list while curating.

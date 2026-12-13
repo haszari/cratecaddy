@@ -1,14 +1,14 @@
 #!/bin/bash
-# Scheduled Apple Music export and import.
+# Scheduled Apple Music import.
 #
-# Export the Music app library to XML, validate it, then run the normal
-# importer. Logs every step to the appliance log and to Console.app through
-# logger(1). Never notifies. The lock is shared with the API's bulk export.
+# Read the Music app library as XML, validate it, then run the normal importer.
+# Logs every step to the appliance log and to Console.app through logger(1).
+# Never notifies. The lock is shared with the API's bulk export.
 #
-# Installed at ~/.cratecaddy/bin/apple-export-import for the daily prod job.
+# Installed at ~/.cratecaddy/bin/apple-import for the daily prod job.
 # Run from the checkout for dev testing:
-#   ./scripts/apple-export-import --verify   export + validate only
-#   ./scripts/apple-export-import --dev      export + import into dev
+#   ./scripts/apple-import --verify   read + validate only
+#   ./scripts/apple-import --dev      read the library, then import into dev
 # The checkout form refuses to import prod.
 
 set -uo pipefail
@@ -16,7 +16,7 @@ set -uo pipefail
 BIN_DIR="$(cd -P "$(dirname "$0")" && pwd)"
 INSTALL_ROOT="$(dirname "$BIN_DIR")"
 
-# Installed runtime: ~/.cratecaddy/bin/apple-export-import. Checkout: <repo>/scripts/apple-export-import.
+# Installed runtime: ~/.cratecaddy/bin/apple-import. Checkout: <repo>/scripts/apple-import.
 # The checkout form exists so the job can be exercised against dev without installing.
 IS_CHECKOUT=0
 if [ -d "$INSTALL_ROOT/src/api" ] && [ -f "$INSTALL_ROOT/scripts/prod/cratecaddy" ]; then
@@ -30,14 +30,14 @@ CONFIG="$INSTALL_ROOT/config.env"
 [ -f "$CONFIG" ] && . "$CONFIG"
 
 API_PORT="${API_PORT:-5225}"
-LOG_FILE="${APPLE_IMPORT_LOG:-$INSTALL_ROOT/apple-export-import.log}"
-STATE_FILE="$INSTALL_ROOT/apple-export-import-state.json"
+LOG_FILE="${APPLE_IMPORT_LOG:-$INSTALL_ROOT/apple-import.log}"
+STATE_FILE="$INSTALL_ROOT/apple-import-state.json"
 LOCK_FILE="${CRATECADDY_JOB_LOCK:-$HOME/.cratecaddy/apple-jobs.lock}"
 IMPORT_DIR="$INSTALL_ROOT/imports"
 LIBRARY_FILE="$IMPORT_DIR/apple-music-library.xml"
-EXPORT_SCRIPT="$BIN_DIR/apple-music-export.applescript"
-[ -f "$EXPORT_SCRIPT" ] || EXPORT_SCRIPT="$INSTALL_ROOT/macos/apple-music-export.applescript"
-KEEP_EXPORTS="${APPLE_IMPORT_KEEP:-7}"
+LIBRARY_SCRIPT="$BIN_DIR/apple-library-xml.applescript"
+[ -f "$LIBRARY_SCRIPT" ] || LIBRARY_SCRIPT="$INSTALL_ROOT/macos/apple-library-xml.applescript"
+KEEP_LIBRARY_FILES="${APPLE_IMPORT_KEEP:-7}"
 WAIT_MINUTES="${APPLE_IMPORT_WAIT_MINUTES:-15}"
 
 VERIFY_ONLY=0
@@ -61,13 +61,13 @@ mkdir -p "$IMPORT_DIR" "$(dirname "$LOCK_FILE")"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LOCK_OWNED=0
 TMP="$IMPORT_DIR/.apple-music-library.$$.xml"
-IMPORT_TMP="$INSTALL_ROOT/.apple-export-import-output.$$"
+IMPORT_TMP="$INSTALL_ROOT/.apple-import-output.$$"
 
 timestamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 log() {
   local line
-  line="$(date '+%Y-%m-%d %H:%M:%S') [apple-export-import] $*"
+  line="$(date '+%Y-%m-%d %H:%M:%S') [apple-import] $*"
   printf '%s\n' "$line" >> "$LOG_FILE"
   # Under launchd stdout is the same log file; only echo for a terminal.
   [ -t 1 ] && printf '%s\n' "$line"
@@ -147,8 +147,8 @@ fail() {
   exit 1
 }
 
-write_state "running" "exporting"
-log "Export file: $LIBRARY_FILE"
+write_state "running" "reading"
+log "Library XML: $LIBRARY_FILE"
 log "Log: $LOG_FILE"
 
 wait_for_other_job
@@ -164,16 +164,16 @@ if ! acquire_lock; then
   exit 0
 fi
 
-if [ ! -f "$EXPORT_SCRIPT" ]; then
-  fail "Export script missing: $EXPORT_SCRIPT"
+if [ ! -f "$LIBRARY_SCRIPT" ]; then
+  fail "Library XML script missing: $LIBRARY_SCRIPT"
 fi
 
 if ! /usr/bin/pgrep -x Music >/dev/null; then
   log "Music was not running; launching it for the export"
 fi
 
-log "Exporting the Apple Music library (this can take a few seconds)"
-if ! /usr/bin/osascript "$EXPORT_SCRIPT" "$TMP" >> "$LOG_FILE" 2>&1; then
+log "Reading the Apple Music library as XML (this can take a few seconds)"
+if ! /usr/bin/osascript "$LIBRARY_SCRIPT" "$TMP" >> "$LOG_FILE" 2>&1; then
   fail "Music could not export the library"
 fi
 
@@ -200,25 +200,25 @@ fi
 
 mv "$TMP" "$LIBRARY_FILE"
 cp "$LIBRARY_FILE" "$IMPORT_DIR/apple-music-library-$(date +%Y%m%d-%H%M%S).xml"
-log "Export complete: ${TRACKS} tracks -> $LIBRARY_FILE"
+log "Library XML ready: ${TRACKS} tracks -> $LIBRARY_FILE"
 
 # Keep a short history of exports for debugging.
 ls -1t "$IMPORT_DIR"/apple-music-library-*.xml 2>/dev/null \
-  | tail -n +$((KEEP_EXPORTS + 1)) \
+  | tail -n +$((KEEP_LIBRARY_FILES + 1)) \
   | while IFS= read -r old; do rm -f "$old"; done
 
 if [ "$VERIFY_ONLY" = 1 ]; then
   log "Verification complete: ${TRACKS} tracks in $LIBRARY_FILE; no import performed"
-  write_state "verified" "exported" 0 0 0 "Verification export only"
+  write_state "verified" "library-ready" 0 0 0 "Verification export only"
   exit 0
 fi
 
 write_state "running" "importing"
 log "Importing $LIBRARY_FILE into $IMPORT_ENV. This can take several minutes; progress appears below."
 if [ -t 1 ]; then
-  "$CLI" import-xml "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1 | /usr/bin/tee "$IMPORT_TMP" | /usr/bin/tee -a "$LOG_FILE"
+  "$CLI" import-file "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1 | /usr/bin/tee "$IMPORT_TMP" | /usr/bin/tee -a "$LOG_FILE"
 else
-  "$CLI" import-xml "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1 | /usr/bin/tee "$IMPORT_TMP" | /usr/bin/tee -a "$LOG_FILE" >/dev/null
+  "$CLI" import-file "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1 | /usr/bin/tee "$IMPORT_TMP" | /usr/bin/tee -a "$LOG_FILE" >/dev/null
 fi
 IMPORT_STATUS=${PIPESTATUS[0]}
 IMPORT_OUTPUT="$(/bin/cat "$IMPORT_TMP" 2>/dev/null || true)"

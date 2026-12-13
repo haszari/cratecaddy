@@ -1,4 +1,4 @@
--- Export the Music app library as iTunes-style XML.
+-- Read the Music library as iTunes-style XML using Music's export command.
 -- The destination is passed through argv so paths never need interpolation.
 
 on run argv

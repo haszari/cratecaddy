@@ -13,7 +13,7 @@
  *   xmlPath - Path to Rekordbox XML file (optional, defaults to ../../data/rekordbox.xml)
  * 
  * Usage:
- *   npm run import:rekordbox [path/to/rekordbox.xml]
+ *   npm run import:rekordbox-file [path/to/rekordbox.xml]
  * 
  * Imports all tracks from the XML (no filter).
  */

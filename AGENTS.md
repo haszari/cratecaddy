@@ -10,7 +10,7 @@ Music metadata explorer with genre tag clouds. Two independent packages under `s
   - `src/ui/src/data/` — data sources: `client.ts` (API), `snapshotClient.ts` (Snapshot), swapped via the `@data` alias
 - `snapshot.config.json` — Snapshot filter (default: grouping contains `DJing`)
 - `scripts/publish-static-site.sh` — snapshot, build and publish the static site to GitHub Pages; needs the checkout
-- `scripts/apple-export-import` — scheduled export+import job; `macos/com.cratecaddy.apple-export-import.plist` and `macos/apple-music-export.applescript` are its installed pieces
+- `scripts/apple-import` — scheduled Apple Music import job (reads the library as XML, then imports); `macos/com.cratecaddy.apple-import.plist` and `macos/apple-library-xml.applescript` are its installed pieces
 - `cratecaddy publish` — the installed CLI delegates to that script, using `SOURCE_DIR` recorded at install (or `--source`). Publishing needs the checkout; the appliance only holds the built API
 - `cratecaddy rebuild-prod` — build from the checkout, install and restart in one step (also resolves `SOURCE_DIR`)
 - `cratecaddy install` — copies the built runtime; the installed copy cannot install itself, so run it from the checkout or pass `--source`
@@ -29,9 +29,9 @@ Music metadata explorer with genre tag clouds. Two independent packages under `s
 |---------|---------|------|
 | api | `npm run dev` | `tsx watch src/server.ts` |
 | api | `npm run build` | `tsc` (compiles to `dist/`) |
-| api | `npm run import:apple-music-xml <path>` | Needs MongoDB running; filters to songs with "DJing"/"Listening" grouping |
-| api | `npm run import:rekordbox <path>` | Experimental, includes musical key |
-| api | `npm run import:djaypro <path>` | Experimental, includes musical key |
+| api | `npm run import:apple-music-file <path>` | Low-level dev import of an Apple Music XML; used by the CLI and scheduled job |
+| api | `npm run import:rekordbox-file <path>` | Low-level experimental Rekordbox import, includes musical key |
+| api | `npm run import:djaypro-file <path>` | Low-level dev djay Pro CSV import |
 | api | `npm run inspect:library <cmd>` | Library checks: `count`, `sample`, `with-key`, `sources`, `duplicates`, `search:term` |
 | api | `npm run snapshot` | Writes `src/ui/public/data/snapshot-<sha8>.json`; needs MongoDB. See `snapshot.config.json` |
 | api | `npm run check:static-site-matches-app` | Checks the static site and the app return the same songs for a query matrix; needs MongoDB with data |

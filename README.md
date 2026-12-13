@@ -104,51 +104,35 @@ docker compose down --volumes
 docker compose up -d
 ```
 
-### Import data from Apple Music
+### Import from Apple Music
 
-Import music library metadata from Apple Music. 
+The normal way to keep the library current is the scheduled import. It reads the current Music library as XML, then imports it. No manual file export is needed.
 
-- In Apple Music: `File > Library > Export Library` - generates xml file. 
-- `cd src/api && npm run import:apple-music-xml ~/Music/Music/Library.xml` to import xml file.
+- `cratecaddy schedule-apple-import on` — verify and enable the daily import
+- `cratecaddy schedule-apple-import status` / `run-now` / `off`
+- `./scripts/apple-import --dev` — run the same job from the checkout against dev
 
-This will import all song metadata with grouping containing `DJing` or `Listening`, and any songs with favourite star/heart.
+See [Scheduled Apple Music import](./PRODUCTION.md#scheduled-apple-music-import).
 
-The daily job does the export and import for you:
+#### Low-level file import (testing and debugging)
 
-- `cratecaddy schedule-apple-import on` — verify and enable the daily export and import
-- `cratecaddy schedule-apple-import status` / `off` / `run-now`
-- `./scripts/apple-export-import --dev` — run the same job from the checkout into the dev database
+The scheduled job uses these internally. Use them for a one-off import of an existing file or to reproduce a problem.
 
-See [Scheduled Apple Music export and import](./PRODUCTION.md#scheduled-apple-music-export-and-import).
+- `cratecaddy import-file dev apple <file>` — import an existing Apple Music XML into dev (omit `dev` for prod)
+- `cratecaddy import-file dev djay <file>` — import a djay Pro CSV
+- `npm run import:apple-music-file <file>` — the dev script the CLI calls
+- `npm run import:djaypro-file <file>` — the dev djay script
+- `npm run import:rekordbox-file <file>` — experimental Rekordbox import
 
-### Import data from djay Pro
+Manual XML: in Music, `File > Library > Export Library`.
 
-Import from a djay Pro CSV export.
-
-- `cd src/api && npm run import:djaypro src/data/dJayPro.csv`
-
-### Import entry points (dev vs prod)
-
-Import scripts are the same in dev and prod — one source of truth. The entry points differ only in what they export and which database they target:
-
-- `npm run import:apple-music-xml <file>` / `npm run import:djaypro <file>` — lowest-level dev import of an existing file; the CLI calls these.
-- `cratecaddy import-xml dev apple <file>` — the same dev import through the appliance CLI.
-- `./scripts/apple-export-import --dev` — export the current Music library, then import it into dev. No install required.
-- `cratecaddy schedule-apple-import ...` — scheduled prod export and import (see [PRODUCTION.md](./PRODUCTION.md)).
-
-`npm run import:apple-music-xml` is not a separate interface; it is the script entry point used by the CLI and the scheduled job.
+The import includes songs with grouping containing `DJing` or `Listening`, and loved songs.
 
 Songs are matched by Apple Music persistent ID first, then artist + title + duration. The import is a merge and is safe to run repeatedly. Edits that have not been exported yet are preserved: import refreshes provenance, favourite and additive genres/grouping, but does not overwrite the edited single-value fields.
 
 ## Export to Apple Music
 
 Edits are tracked as **dirty** until they are exported back to Apple Music. Open **Bulk export to Apple Music** from the Home header, review the per-Song delta, and start the export. Each run records an export session, writes every Apple Music copy for a Song, verifies the values it wrote, and keeps failed Songs in the queue for the next run. See [CONTEXT.md](./CONTEXT.md#export-apple-music) for the rules.
-
-#### experimental
-
-- `cd src/api && npm run import:rekordbox src/data/rekordbox.xml` 
-
-Experimental import from Rekordbox that includes musical key data. As above, can be rerun, data is merged based on key song metadata. Source-specific metadata is stored separately in the mongodb record. 
 
 ## Architecture
 

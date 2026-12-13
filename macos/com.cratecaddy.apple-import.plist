@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>com.cratecaddy.apple-export-import</string>
+    <string>com.cratecaddy.apple-import</string>
     <key>ProgramArguments</key>
     <array>
         <string>__CRATECADDY_APPLE_IMPORT__</string>

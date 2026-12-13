@@ -1,6 +1,6 @@
 # Env-file config with defaults; CRATECADDY_ENV drives import target
 
-**Question:** How does the appliance get its configuration (ports, log path, environment), and how does `cratecaddy import-xml` know which database to write to?
+**Question:** How does the appliance get its configuration (ports, log path, environment), and how does `cratecaddy import-file` know which database to write to?
 
 All values are configurable through env files with defaults when unset. Prod values live in `~/.cratecaddy/config.env`; dev values live in the repo-root `.env` (auto-loaded by Docker Compose). The CLI **sources** config.env at startup, so the resulting env vars flow into the compose command, the API process, and the import script. No `--env-file` pass-through is used — sourcing is the mechanism.
 
@@ -9,7 +9,7 @@ All values are configurable through env files with defaults when unset. Prod val
 - `CRATECADDY_LOG` — log file path (default `~/.cratecaddy/cratecaddy.log`)
 - `CRATECADDY_ENV` — `prod` (default) or `dev`
 
-`CRATECADDY_ENV` drives the default target of `cratecaddy import-xml`: `cratecaddy import-xml <file>` targets the config's environment (prod for the installed daemon), and `cratecaddy import-xml prod|dev <file>` overrides explicitly. An optional source subcommand (`apple` or `djay`, defaults to `apple`) selects the import format. Each target loads its own config and exports `MONGODB_URI` so the import lands in the right database on the right port. The command prints the resolved target and URI first so a wrong-environment import can be Ctrl-C'd.
+`CRATECADDY_ENV` drives the default target of `cratecaddy import-file`: `cratecaddy import-file <file>` targets the config's environment (prod for the installed daemon), and `cratecaddy import-file prod|dev <file>` overrides explicitly. An optional source subcommand (`apple` or `djay`, defaults to `apple`) selects the import format. Each target loads its own config and exports `MONGODB_URI` so the import lands in the right database on the right port. The command prints the resolved target and URI first so a wrong-environment import can be Ctrl-C'd.
 
 Rejected alternatives:
 

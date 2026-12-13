@@ -286,8 +286,8 @@ APPLE_IMPORT_TIME=04:00
 
 ### Files
 
-- `macos/com.cratecaddy.apple-export-import.plist` — `StartCalendarInterval`, `LimitLoadToSessionType: Aqua`, `RunAtLoad: false`, `PATH`, `LANG`, placeholders for time, CLI path, log.
-- `scripts/apple-export-import` — the job script, installed to `~/.cratecaddy/bin/apple-export-import`.
+- `macos/com.cratecaddy.apple-import.plist` — `StartCalendarInterval`, `LimitLoadToSessionType: Aqua`, `RunAtLoad: false`, `PATH`, `LANG`, placeholders for time, CLI path, log.
+- `scripts/apple-import` — the job script, installed to `~/.cratecaddy/bin/apple-import`.
 - `cratecaddy install` copies both; `uninstall` removes the agent.
 
 ### Job behaviour
@@ -296,9 +296,9 @@ APPLE_IMPORT_TIME=04:00
 2. If an export session is running, wait up to 15 minutes (poll `/api/export-to-apple-music/status`), then log skip and exit 0.
 3. Export the library via a static AppleScript taking the output path as argv. Music is launched if needed and left running. Log the launch.
 4. Write to a temp file; validate with `plutil` that the plist `Date` is fresh and `Tracks` is non-empty; atomically rename to `~/.cratecaddy/imports/apple-music-library.xml`; keep a dated copy; prune dated copies older than 7.
-5. Run `cratecaddy import-xml prod apple <file>` from the installed runtime. Import only after a successful export.
-6. Write `~/.cratecaddy/apple-export-import-state.json`: start/end, result, counts, duration, error.
-7. Log every step to `~/.cratecaddy/apple-export-import.log` **and** `logger -t cratecaddy`, so Console.app shows it.
+5. Run `cratecaddy import-file prod apple <file>` from the installed runtime, after the library XML has been validated.
+6. Write `~/.cratecaddy/apple-import-state.json`: start/end, result, counts, duration, error.
+7. Log every step to `~/.cratecaddy/apple-import.log` **and** `logger -t cratecaddy`, so Console.app shows it.
 8. Failure: log, non-zero exit, leave the previous export untouched. No notifications.
 
 ### Permission risk
