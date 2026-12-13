@@ -10,7 +10,7 @@ import {
 } from '@data';
 import type { AppleMusicCopy, ExportSession, PendingExportSong, Song } from '../types';
 import FilterBar from '../components/FilterBar';
-import BasePageCriteria from '../components/BasePageCriteria';
+import PageTitle from '../components/PageTitle';
 import { camelotToMusicalKey } from '@cratecaddy-api/musicalKey';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import './BulkExport.scss';
@@ -239,7 +239,7 @@ export default function BulkExport() {
   return (
     <div className="BulkExport">
       <FilterBar genreNot={[]} onRemoveExclude={() => {}} readOnly />
-      <BasePageCriteria heading="Bulk export to Apple Music" />
+      <PageTitle>Bulk export to Apple Music</PageTitle>
 
       <section className="BulkExport-section">
         <div className="BulkExport-heading-row">
