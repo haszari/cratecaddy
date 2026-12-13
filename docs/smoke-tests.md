@@ -114,7 +114,7 @@ UI (`http://localhost:5325`):
 - [ ] Favourited page lists only hearts
 - [ ] Edit mode: arrow keys move selection; change BPM, styles, grouping; reload → changes persisted
 - [ ] History panel shows the new entry with a diff
-- [ ] Edit a Song; Home header → **Bulk export to Apple Music** shows it under Pending with the expected field delta
+- [ ] Edit a Song; Home header → **Bulk export to Apple Music** shows it under Needs export with the expected field delta and Apple Music copies in the row detail
 - [ ] Only with a disposable track: start the export, confirm progress/status and that Music.app has the new values; confirm Export history lists the session and the Song leaves Pending
 - [ ] Edit a Song, run an import, confirm the edit survives (dirty Song keeps editable values) and `importedFromAppleMusicAt` does not advance
 

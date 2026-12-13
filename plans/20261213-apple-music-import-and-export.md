@@ -241,14 +241,15 @@ Page, now → old:
    - Start disabled when the queue is empty; Stop only while running
 2. **Needs export table**
    - one list, oldest edit first; same order the worker processes
-   - columns: Artist, Title, BPM, Key, Rating, Sources/formats, Last edited, Last attempt, Status
-   - status: `queued`, `exporting`, `exported`, `failed` (reason), no filters
+   - columns: Artist, Title, Edited, Status
+   - status: queued, exporting, exported, failed; no filters
    - during a run, written rows stay visible until the session ends, then move into Export history
-   - clicking a row expands one fenced panel at a time: delta (`from → to`), target IDs/formats, last error
+   - clicking a row expands one detail at a time: field delta (`from → to`), Apple Music copies (format + persistent ID), last error
 3. **Export history**
    - sessions newest first, `limit=20`, “load older”
-   - disclosure expands the same table shape for that session
-   - one expanded detail at a time
+   - disclosure expands the same four-column table shape for that session
+   - clicking a row expands the same detail shape: written field values or failure, Apple Music copies
+   - one song detail at a time
 
 Remove:
 - existing single-song export control and result state
