@@ -117,6 +117,7 @@ The daily job does the export and import for you:
 
 - `cratecaddy schedule-apple-import on` — verify and enable the daily import
 - `cratecaddy schedule-apple-import status` / `off` / `run-now`
+- `./scripts/prod/apple-import --dev` — run the same job from the checkout into the dev database
 
 See [Scheduled Apple Music import](./PRODUCTION.md#scheduled-apple-music-import).
 

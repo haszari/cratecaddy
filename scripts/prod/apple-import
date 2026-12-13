@@ -9,17 +9,28 @@ set -uo pipefail
 
 BIN_DIR="$(cd -P "$(dirname "$0")" && pwd)"
 INSTALL_ROOT="$(dirname "$BIN_DIR")"
+
+# Installed runtime: ~/.cratecaddy/bin/apple-import. Checkout: <repo>/scripts/prod/apple-import.
+# The checkout form exists so the job can be exercised against dev without installing.
+CHECKOUT_CLI="$INSTALL_ROOT/../scripts/prod/cratecaddy"
+if [ -d "$INSTALL_ROOT/../src/api" ] && [ -f "$CHECKOUT_CLI" ]; then
+  INSTALL_ROOT="$(cd "$INSTALL_ROOT/.." && pwd)"
+  CLI="$INSTALL_ROOT/scripts/prod/cratecaddy"
+else
+  CLI="$INSTALL_ROOT/bin/cratecaddy"
+fi
+
 CONFIG="$INSTALL_ROOT/config.env"
 [ -f "$CONFIG" ] && . "$CONFIG"
 
 API_PORT="${API_PORT:-5225}"
 LOG_FILE="${APPLE_IMPORT_LOG:-$INSTALL_ROOT/apple-import.log}"
 STATE_FILE="$INSTALL_ROOT/apple-import-state.json"
-LOCK_FILE="$INSTALL_ROOT/apple-jobs.lock"
+LOCK_FILE="${CRATECADDY_JOB_LOCK:-$HOME/.cratecaddy/apple-jobs.lock}"
 IMPORT_DIR="$INSTALL_ROOT/imports"
 LIBRARY_FILE="$IMPORT_DIR/apple-music-library.xml"
 EXPORT_SCRIPT="$BIN_DIR/apple-music-export.applescript"
-CLI="$BIN_DIR/cratecaddy"
+[ -f "$EXPORT_SCRIPT" ] || EXPORT_SCRIPT="$INSTALL_ROOT/macos/apple-music-export.applescript"
 KEEP_EXPORTS="${APPLE_IMPORT_KEEP:-7}"
 WAIT_MINUTES="${APPLE_IMPORT_WAIT_MINUTES:-15}"
 
@@ -32,7 +43,7 @@ for arg in "$@"; do
   esac
 done
 
-mkdir -p "$IMPORT_DIR"
+mkdir -p "$IMPORT_DIR" "$(dirname "$LOCK_FILE")"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 LOCK_OWNED=0
 TMP="$IMPORT_DIR/.apple-music-library.$$.xml"
