@@ -330,12 +330,16 @@ export class ExportService {
       Song.find({ lastExportSessionId: session._id, lastExportOutcome: 'failed' }),
     ]);
 
+    const writtenSongs = await Song.find({ _id: { $in: written.map((entry) => entry.songId) } });
+    const writtenSongById = new Map(writtenSongs.map((song) => [String(song._id), song]));
+
     return {
       session,
       written: written.map((entry) => ({
         songId: entry.songId,
         dateEdited: entry.dateEdited,
         snapshot: entry.snapshot,
+        copies: this.copiesFor(writtenSongById.get(String(entry.songId))),
       })),
       failed: failed.map((song) => ({
         songId: song._id,
@@ -344,6 +348,7 @@ export class ExportService {
         errorCode: song.lastExportErrorCode,
         errorMessage: song.lastExportErrorMessage,
         attemptedAt: song.lastExportAttemptAt,
+        copies: this.copiesFor(song),
       })),
     };
   }
@@ -385,6 +390,7 @@ export class ExportService {
       year: song.year,
       favorite: song.favorite,
       appleMusicIds: song.appleMusicIds,
+      copies: this.copiesFor(song),
       sources: (song.sources || []).map((source) => ({
         sourceType: source.sourceType,
         format: source.format,
@@ -400,6 +406,19 @@ export class ExportService {
       lastExportErrorCode: song.lastExportErrorCode,
       lastExportErrorMessage: song.lastExportErrorMessage,
     };
+  }
+
+  private copiesFor(song: ISong | undefined): { appleMusicId: string; format?: string }[] {
+    if (!song) return [];
+    const formats = new Map(
+      (song.sources || [])
+        .filter((source) => source.appleMusicId)
+        .map((source) => [source.appleMusicId as string, source.format]),
+    );
+    return (song.appleMusicIds || []).map((appleMusicId) => ({
+      appleMusicId,
+      ...(formats.get(appleMusicId) ? { format: formats.get(appleMusicId) } : {}),
+    }));
   }
 
   private async computeDelta(song: ISong): Promise<{

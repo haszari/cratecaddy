@@ -3,6 +3,7 @@ export type SourceFormat = 'aiff' | 'wav' | 'alac' | 'aac' | 'mp3' | 'applemusic
 export interface ISource {
   sourceType: 'applemusic' | 'rekordbox' | 'djaypro' | 'local' | 'manual';
   format?: SourceFormat;
+  appleMusicId?: string;
   filePath?: string;
   /** Derived at Snapshot time: a local file, as opposed to a streaming source. */
   isLocal?: boolean;
@@ -15,6 +16,11 @@ export interface ISource {
     [key: string]: unknown;
   };
   lastImportDate?: Date;
+}
+
+export interface AppleMusicCopy {
+  appleMusicId: string;
+  format?: string;
 }
 
 export interface Song {
@@ -32,6 +38,7 @@ export interface Song {
   favorite?: 'starred' | 'normal' | 'disliked';
   appleMusicIds?: string[];
   sources: ISource[];
+  copies?: AppleMusicCopy[];
   lastEditedAt?: string;
   importedFromAppleMusicAt?: string;
   exportedToAppleMusicAt?: string;
@@ -84,7 +91,8 @@ export interface ExportSessionDetail {
   written: {
     songId: string;
     dateEdited: string;
-    snapshot: { title: string; artist: string };
+    snapshot: Record<string, unknown> & { title: string; artist: string };
+    copies?: AppleMusicCopy[];
   }[];
   failed: {
     songId: string;
@@ -93,6 +101,7 @@ export interface ExportSessionDetail {
     errorCode?: string;
     errorMessage?: string;
     attemptedAt?: string;
+    copies?: AppleMusicCopy[];
   }[];
 }
 

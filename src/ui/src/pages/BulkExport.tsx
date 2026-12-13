@@ -9,12 +9,38 @@ import {
   startExport,
   stopExport,
 } from '@data';
-import type { ExportSession, PendingExportSong } from '../types';
+import type { AppleMusicCopy, ExportSession, PendingExportSong, Song } from '../types';
 import { camelotToMusicalKey } from '@cratecaddy-api/musicalKey';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import './BulkExport.scss';
 
 type RowState = 'queued' | 'exporting' | 'exported' | 'failed';
+
+const STATE_LABEL: Record<RowState, string> = {
+  queued: 'Queued',
+  exporting: 'Exporting',
+  exported: 'Exported',
+  failed: 'Failed',
+};
+
+const SESSION_STATUS_LABEL: Record<ExportSession['status'], string> = {
+  running: 'Running',
+  completed: 'Completed',
+  stopped: 'Stopped',
+  interrupted: 'Interrupted',
+  failed: 'Failed',
+};
+
+const FIELD_LABEL: Record<string, string> = {
+  title: 'Title',
+  artist: 'Artist',
+  genres: 'Genres',
+  grouping: 'Grouping',
+  bpm: 'BPM',
+  keyCamelot: 'Key',
+  rating: 'Rating',
+  year: 'Year',
+};
 
 function formatValue(field: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '—';
@@ -28,16 +54,15 @@ function formatDate(value?: string): string {
   return new Date(value).toLocaleString();
 }
 
-function sessionLabel(session: ExportSession): string {
-  const parts = [
-    `${session.plannedCount} planned`,
-    `${session.okCount} exported`,
-    ...(session.failedCount > 0 ? [`${session.failedCount} failed`] : []),
-  ];
-  return parts.join(', ');
+function copiesOf(song: Song): AppleMusicCopy[] {
+  if (song.copies) return song.copies;
+  return (song.appleMusicIds ?? []).map((appleMusicId) => {
+    const format = song.sources?.find((source) => source.appleMusicId === appleMusicId)?.format;
+    return format ? { appleMusicId, format } : { appleMusicId };
+  });
 }
 
-function rowState(
+function pendingState(
   row: PendingExportSong,
   writtenIds: Set<string>,
   failedIds: Set<string>,
@@ -54,10 +79,74 @@ function rowState(
   return row.song.lastExportOutcome === 'failed' ? 'failed' : 'queued';
 }
 
+function sessionLabel(session: ExportSession): string {
+  const songs = `${session.plannedCount} song${session.plannedCount === 1 ? '' : 's'}`;
+  return session.failedCount > 0 ? `${songs} · ${session.failedCount} failed` : songs;
+}
+
+function DeltaList({ delta }: { delta: PendingExportSong['delta'] }) {
+  return (
+    <dl className="BulkExport-fields">
+      {delta.map((change) => (
+        <Fragment key={change.field}>
+          <dt>{FIELD_LABEL[change.field] ?? change.field}</dt>
+          <dd>
+            <span className="BulkExport-from">{formatValue(change.field, change.from)}</span>
+            <span className="BulkExport-arrow"> → </span>
+            <span className="BulkExport-to">{formatValue(change.field, change.to)}</span>
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+function WrittenFields({ snapshot }: { snapshot: Record<string, unknown> }) {
+  const fields = Object.keys(FIELD_LABEL).filter((field) => field in snapshot);
+  return (
+    <dl className="BulkExport-fields">
+      {fields.map((field) => (
+        <Fragment key={field}>
+          <dt>{FIELD_LABEL[field]}</dt>
+          <dd>{formatValue(field, snapshot[field])}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+function Copies({ copies }: { copies: AppleMusicCopy[] }) {
+  if (copies.length === 0) {
+    return <p className="BulkExport-muted">No Apple Music copies recorded.</p>;
+  }
+  return (
+    <ul className="BulkExport-copies">
+      {copies.map((copy) => (
+        <li key={copy.appleMusicId}>
+          {copy.format && <span className="BulkExport-copy-format">{copy.format.toUpperCase()} · </span>}
+          <span className="BulkExport-copy-id">{copy.appleMusicId}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+interface HistoryRow {
+  key: string;
+  artist: string;
+  title: string;
+  date?: string;
+  status: 'exported' | 'failed';
+  copies: AppleMusicCopy[];
+  snapshot?: Record<string, unknown>;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
 export default function BulkExport() {
   useDocumentTitle('Bulk export to Apple Music');
   const queryClient = useQueryClient();
-  const [openSongId, setOpenSongId] = useState<string | null>(null);
+  const [detailKey, setDetailKey] = useState<string | null>(null);
   const [openSessionId, setOpenSessionId] = useState<string | null>(null);
   const [frozenRows, setFrozenRows] = useState<PendingExportSong[] | null>(null);
 
@@ -84,6 +173,8 @@ export default function BulkExport() {
   const status = statusQuery.data;
   const running = status?.state === 'running';
   const sessionId = status?.session?._id;
+  const pendingRows = pendingQuery.data?.pages.flatMap((page) => page.data) ?? [];
+  const sessions = sessionsQuery.data?.pages.flatMap((page) => page.data) ?? [];
 
   const sessionDetailQuery = useQuery({
     queryKey: ['export-session', sessionId],
@@ -92,7 +183,7 @@ export default function BulkExport() {
     refetchInterval: running ? 1500 : false,
   });
 
-  const sessionDetailQueryOpen = useQuery({
+  const openSessionQuery = useQuery({
     queryKey: ['export-session', openSessionId],
     queryFn: () => fetchExportSession(openSessionId!),
     enabled: !!openSessionId,
@@ -112,9 +203,6 @@ export default function BulkExport() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['export-status'] }),
   });
 
-  const pendingRows = pendingQuery.data?.pages.flatMap((page) => page.data) ?? [];
-  const sessions = sessionsQuery.data?.pages.flatMap((page) => page.data) ?? [];
-
   useEffect(() => {
     if (!running) {
       queryClient.invalidateQueries({ queryKey: ['pending-exports'] });
@@ -133,65 +221,50 @@ export default function BulkExport() {
   const currentSong = rows.find((row) => String(row.song._id) === status?.session?.currentSongId)?.song;
   const lastCompleted = status?.lastSessions.find((session) => session.status !== 'running');
   const actionError = startMutation.error ?? stopMutation.error;
+  const pendingCount = status?.pendingCount ?? 0;
+
+  const summary = [
+    `${pendingCount} ${pendingCount === 1 ? 'song needs' : 'songs need'} export`,
+    ...(status?.session
+      ? [
+        `${status.session.attemptedCount}/${status.session.plannedCount} processed`,
+        `${status.session.okCount} exported`,
+        `${status.session.failedCount} failed`,
+      ]
+      : []),
+    ...(lastCompleted ? [`last export ${formatDate(lastCompleted.finishedAt)}`] : []),
+  ].join(' · ');
 
   return (
     <div className="BulkExport">
       <Link to="/" className="BulkExport-back">← Home</Link>
       <h1 className="BulkExport-title">Bulk export to Apple Music</h1>
 
-      <section className="BulkExport-status">
-        <div className="BulkExport-status-heading">
+      <section className="BulkExport-section">
+        <div className="BulkExport-heading-row">
           <h2>{running ? 'Exporting…' : 'Needs export'}</h2>
-          <div className="BulkExport-status-actions">
-            {running ? (
-              <button
-                type="button"
-                className="BulkExport-button BulkExport-button--stop"
-                disabled={stopMutation.isPending}
-                onClick={() => stopMutation.mutate()}
-              >
-                {stopMutation.isPending ? 'Stopping…' : 'Stop'}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="BulkExport-button"
-                disabled={startMutation.isPending || (status?.pendingCount ?? 0) === 0}
-                onClick={() => startMutation.mutate()}
-              >
-                {startMutation.isPending ? 'Starting…' : 'Start export'}
-              </button>
-            )}
-          </div>
+          {running ? (
+            <button
+              type="button"
+              className="BulkExport-action BulkExport-action--stop"
+              disabled={stopMutation.isPending}
+              onClick={() => stopMutation.mutate()}
+            >
+              {stopMutation.isPending ? 'Stopping…' : 'Stop'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="BulkExport-action"
+              disabled={startMutation.isPending || pendingCount === 0}
+              onClick={() => startMutation.mutate()}
+            >
+              {startMutation.isPending ? 'Starting…' : 'Start export'}
+            </button>
+          )}
         </div>
 
-        <dl className="BulkExport-stats">
-          <div>
-            <dt>Pending</dt>
-            <dd>{status?.pendingCount ?? '—'}</dd>
-          </div>
-          {status?.session && (
-            <>
-              <div>
-                <dt>Progress</dt>
-                <dd>{status.session.attemptedCount}/{status.session.plannedCount}</dd>
-              </div>
-              <div>
-                <dt>Exported</dt>
-                <dd>{status.session.okCount}</dd>
-              </div>
-              <div>
-                <dt>Failed</dt>
-                <dd>{status.session.failedCount}</dd>
-              </div>
-            </>
-          )}
-          <div>
-            <dt>Last export</dt>
-            <dd>{lastCompleted ? formatDate(lastCompleted.finishedAt) : '—'}</dd>
-          </div>
-        </dl>
-
+        <p className="BulkExport-summary">{summary}</p>
         {currentSong && (
           <p className="BulkExport-current">
             Exporting <strong>{currentSong.artist}</strong> — {currentSong.title}
@@ -206,172 +279,209 @@ export default function BulkExport() {
             {status?.unexportableCount} edited song{status?.unexportableCount === 1 ? '' : 's'} cannot be exported: no Apple Music ID.
           </p>
         )}
-      </section>
 
-      <section className="BulkExport-section">
-        <h2>Pending ({rows.length})</h2>
         {pendingQuery.isLoading && <p>Loading…</p>}
-        {!pendingQuery.isLoading && rows.length === 0 && <p>Nothing waiting to be exported.</p>}
-
-        {rows.length > 0 && (
-          <table className="BulkExport-table">
-            <thead>
-              <tr>
-                <th>Artist</th>
-                <th>Title</th>
-                <th>BPM</th>
-                <th>Key</th>
-                <th>Rating</th>
-                <th>Copies</th>
-                <th>Edited</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const id = String(row.song._id);
-                const state = rowState(row, writtenIds, failedIds, status?.session?.currentSongId, running);
-                const expanded = openSongId === id;
-                return (
-                  <Fragment key={id}>
-                    <tr
-                      className={`BulkExport-row BulkExport-row--${state}`}
-                      onClick={() => setOpenSongId(expanded ? null : id)}
-                    >
-                      <td>{row.song.artist}</td>
-                      <td>{row.song.title}</td>
-                      <td>{row.song.bpm != null ? Math.round(row.song.bpm) : '—'}</td>
-                      <td>{row.song.keyCamelot != null ? camelotToMusicalKey(row.song.keyCamelot) : '—'}</td>
-                      <td>{row.song.rating != null ? row.song.rating : '—'}</td>
-                      <td>
-                        {[...new Set(row.song.sources.map((source) => source.format).filter(Boolean))].join(', ') || '—'}
-                      </td>
-                      <td>{formatDate(row.song.lastEditedAt)}</td>
-                      <td>
-                        <span className={`BulkExport-badge BulkExport-badge--${state}`}>{state}</span>
-                      </td>
-                    </tr>
-                    {expanded && (
-                      <tr className="BulkExport-detail-row">
-                        <td colSpan={8}>
-                          <div className="BulkExport-detail">
-                            <h3>Changes since last import/export</h3>
-                            {row.delta.length === 0 && !row.baselineAt ? (
-                              <p>No baseline yet — run an import or export first.</p>
-                            ) : row.delta.length === 0 ? (
-                              <p>No field changes since the last import or export.</p>
-                            ) : (
-                              <dl className="BulkExport-delta">
-                                {row.delta.map((change) => (
-                                  <div key={change.field}>
-                                    <dt>{change.field}</dt>
-                                    <dd>
-                                      <span className="BulkExport-delta-from">{formatValue(change.field, change.from)}</span>
-                                      <span className="BulkExport-delta-arrow"> → </span>
-                                      <span className="BulkExport-delta-to">{formatValue(change.field, change.to)}</span>
-                                    </dd>
-                                  </div>
-                                ))}
-                              </dl>
-                            )}
-                            <p className="BulkExport-detail-meta">
-                              Apple Music IDs: {row.song.appleMusicIds?.join(', ') || '—'}
-                            </p>
-                            {row.song.lastExportErrorCode && (
-                              <p className="BulkExport-error">
-                                Last attempt: {row.song.lastExportErrorCode} — {row.song.lastExportErrorMessage}
-                              </p>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
-            </tbody>
-          </table>
+        {!pendingQuery.isLoading && rows.length === 0 && (
+          <p className="BulkExport-muted">Nothing waiting to be exported.</p>
         )}
 
-        {pendingQuery.hasNextPage && (
-          <button
-            type="button"
-            className="BulkExport-load-more"
-            disabled={pendingQuery.isFetchingNextPage}
-            onClick={() => pendingQuery.fetchNextPage()}
-          >
-            {pendingQuery.isFetchingNextPage ? 'Loading…' : 'Load older'}
-          </button>
+        {rows.length > 0 && (
+          <>
+            <table className="BulkExport-table">
+              <thead>
+                <tr>
+                  <th>Artist</th>
+                  <th>Title</th>
+                  <th>Edited</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const id = String(row.song._id);
+                  const key = `pending:${id}`;
+                  const state = pendingState(row, writtenIds, failedIds, status?.session?.currentSongId, running);
+                  const expanded = detailKey === key;
+                  return (
+                    <Fragment key={id}>
+                      <tr
+                        className="BulkExport-row"
+                        onClick={() => setDetailKey(expanded ? null : key)}
+                      >
+                        <td>{row.song.artist}</td>
+                        <td>{row.song.title}</td>
+                        <td>{formatDate(row.song.lastEditedAt)}</td>
+                        <td>
+                          <span className={`BulkExport-state BulkExport-state--${state}`}>
+                            {STATE_LABEL[state]}
+                          </span>
+                        </td>
+                      </tr>
+                      {expanded && (
+                        <tr>
+                          <td colSpan={4}>
+                            <div className="BulkExport-detail">
+                              {!row.baselineAt ? (
+                                <p className="BulkExport-muted">No baseline yet — run an import or export first.</p>
+                              ) : row.delta.length === 0 ? (
+                                <p className="BulkExport-muted">No field changes since the last import or export.</p>
+                              ) : (
+                                <>
+                                  <h3>Changes to export</h3>
+                                  <DeltaList delta={row.delta} />
+                                </>
+                              )}
+                              <h3>Apple Music copies</h3>
+                              <Copies copies={copiesOf(row.song)} />
+                              {row.song.lastExportErrorCode && (
+                                <>
+                                  <h3>Last attempt</h3>
+                                  <p className="BulkExport-error">
+                                    {row.song.lastExportErrorCode}: {row.song.lastExportErrorMessage}
+                                  </p>
+                                </>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {pendingQuery.hasNextPage && (
+              <button
+                type="button"
+                className="BulkExport-load-more"
+                disabled={pendingQuery.isFetchingNextPage}
+                onClick={() => pendingQuery.fetchNextPage()}
+              >
+                {pendingQuery.isFetchingNextPage ? 'Loading…' : 'Load older'}
+              </button>
+            )}
+          </>
         )}
       </section>
 
       <section className="BulkExport-section">
         <h2>Export history</h2>
         {sessionsQuery.isLoading && <p>Loading…</p>}
-        {!sessionsQuery.isLoading && sessions.length === 0 && <p>No exports yet.</p>}
+        {!sessionsQuery.isLoading && sessions.length === 0 && (
+          <p className="BulkExport-muted">No exports yet.</p>
+        )}
+
         {sessions.map((session) => {
           const open = openSessionId === session._id;
+          const detail = openSessionQuery.data;
+          const historyRows: HistoryRow[] = detail ? [
+            ...detail.written.map((entry) => ({
+              key: `written:${entry.songId}`,
+              artist: entry.snapshot.artist,
+              title: entry.snapshot.title,
+              date: entry.dateEdited,
+              status: 'exported' as const,
+              copies: entry.copies ?? [],
+              snapshot: entry.snapshot as Record<string, unknown>,
+            })),
+            ...detail.failed.map((entry) => ({
+              key: `failed:${entry.songId}`,
+              artist: entry.artist,
+              title: entry.title,
+              date: entry.attemptedAt,
+              status: 'failed' as const,
+              copies: entry.copies ?? [],
+              errorCode: entry.errorCode,
+              errorMessage: entry.errorMessage,
+            })),
+          ].sort((a, b) => (Date.parse(b.date ?? '') || 0) - (Date.parse(a.date ?? '') || 0)) : [];
+
           return (
-            <div key={session._id} className="BulkExport-session">
+            <div className="BulkExport-session" key={session._id}>
               <button
                 type="button"
                 className="BulkExport-session-summary"
                 onClick={() => setOpenSessionId(open ? null : session._id)}
               >
-                <span className="BulkExport-session-date">{formatDate(session.startedAt)}</span>
-                <span className="BulkExport-session-counts">{sessionLabel(session)}</span>
-                <span className={`BulkExport-badge BulkExport-badge--${session.failedCount > 0 ? 'failed' : session.status === 'completed' ? 'exported' : 'failed'}`}>
-                  {session.status}
+                <span>{formatDate(session.startedAt)}</span>
+                <span className="BulkExport-muted">{sessionLabel(session)}</span>
+                <span className={`BulkExport-state BulkExport-state--${session.failedCount > 0 ? 'failed' : session.status === 'completed' ? 'exported' : 'queued'}`}>
+                  {SESSION_STATUS_LABEL[session.status]}
                 </span>
-                <span className="BulkExport-session-chevron">{open ? '▾' : '▸'}</span>
+                <span className="BulkExport-chevron">{open ? '▾' : '▸'}</span>
               </button>
+
               {open && (
-                <div className="BulkExport-detail">
-                  {sessionDetailQueryOpen.isLoading && <p>Loading…</p>}
-                  {sessionDetailQueryOpen.data && (
-                    <>
-                      {sessionDetailQueryOpen.data.written.length > 0 && (
-                        <table className="BulkExport-table BulkExport-table--compact">
-                          <thead>
-                            <tr>
-                              <th>Artist</th>
-                              <th>Title</th>
-                              <th>Exported</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {sessionDetailQueryOpen.data.written.map((entry) => (
-                              <tr key={String(entry.songId)}>
-                                <td>{entry.snapshot.artist}</td>
-                                <td>{entry.snapshot.title}</td>
-                                <td>{formatDate(entry.dateEdited)}</td>
+                <div className="BulkExport-session-body">
+                  {openSessionQuery.isLoading && <p>Loading…</p>}
+                  {!openSessionQuery.isLoading && historyRows.length === 0 && (
+                    <p className="BulkExport-muted">This export did not write any songs.</p>
+                  )}
+                  {historyRows.length > 0 && (
+                    <table className="BulkExport-table">
+                      <thead>
+                        <tr>
+                          <th>Artist</th>
+                          <th>Title</th>
+                          <th>Date</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {historyRows.map((row) => {
+                          const key = `history:${session._id}:${row.key}`;
+                          const expanded = detailKey === key;
+                          return (
+                            <Fragment key={row.key}>
+                              <tr
+                                className="BulkExport-row"
+                                onClick={() => setDetailKey(expanded ? null : key)}
+                              >
+                                <td>{row.artist}</td>
+                                <td>{row.title}</td>
+                                <td>{formatDate(row.date)}</td>
+                                <td>
+                                  <span className={`BulkExport-state BulkExport-state--${row.status}`}>
+                                    {STATE_LABEL[row.status]}
+                                  </span>
+                                </td>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      )}
-                      {sessionDetailQueryOpen.data.failed.length > 0 && (
-                        <div className="BulkExport-failures">
-                          <h3>Failed</h3>
-                          <ul>
-                            {sessionDetailQueryOpen.data.failed.map((entry) => (
-                              <li key={String(entry.songId)}>
-                                {entry.artist} — {entry.title}: {entry.errorCode} {entry.errorMessage}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {sessionDetailQueryOpen.data.written.length === 0
-                        && sessionDetailQueryOpen.data.failed.length === 0
-                        && <p>This session did not write any songs.</p>}
-                    </>
+                              {expanded && (
+                                <tr>
+                                  <td colSpan={4}>
+                                    <div className="BulkExport-detail">
+                                      {row.snapshot ? (
+                                        <>
+                                          <h3>Written to Apple Music</h3>
+                                          <WrittenFields snapshot={row.snapshot} />
+                                        </>
+                                      ) : (
+                                        <>
+                                          <h3>Failure</h3>
+                                          <p className="BulkExport-error">
+                                            {row.errorCode}: {row.errorMessage}
+                                          </p>
+                                        </>
+                                      )}
+                                      <h3>Apple Music copies</h3>
+                                      <Copies copies={row.copies} />
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   )}
                 </div>
               )}
             </div>
           );
         })}
+
         {sessionsQuery.hasNextPage && (
           <button
             type="button"
