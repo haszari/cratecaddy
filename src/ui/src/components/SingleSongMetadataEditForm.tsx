@@ -1,7 +1,7 @@
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { updateSongMetadata, writeToAppleMusic, fetchGenreStats, fetchSongHistory } from '@data';
+import { updateSongMetadata, fetchGenreStats, fetchSongHistory } from '@data';
 import { decomposeGenres, reassembleGenres } from '../hooks/useGenreDecomposition';
 import { musicalKeyToCamelot, camelotToMusicalKey } from '@cratecaddy-api/musicalKey';
 import type { PaginatedResponse, Song } from '../types';
@@ -70,11 +70,8 @@ export default function SingleSongMetadataEditForm({ song, onDirtyChange }: Sing
   const [keyMinor, setKeyMinor] = useState(initKey.minor);
   const [year, setYear] = useState(song.year ?? null);
   const [rating, setRating] = useState(song.rating ?? 0);
-  const [isExporting, setIsExporting] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
   const [saveIsError, setSaveIsError] = useState(false);
-  const [exportMsg, setExportMsg] = useState('');
-  const [exportIsError, setExportIsError] = useState(false);
 
   const keyFieldRef = useRef<HTMLDivElement>(null);
   const isFirstRender = useRef(true);
@@ -214,14 +211,14 @@ export default function SingleSongMetadataEditForm({ song, onDirtyChange }: Sing
   // Warn on tab close / reload when there are unsaved changes
   useEffect(() => {
     const handler = (e: BeforeUnloadEvent) => {
-      if (dirtyRef.current || saveMutation.isPending || isExporting) {
+      if (dirtyRef.current || saveMutation.isPending) {
         e.preventDefault();
         e.returnValue = '';
       }
     };
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
-  }, [saveMutation.isPending, isExporting]);
+  }, [saveMutation.isPending]);
 
   const { data: allGenreStats } = useQuery({
     queryKey: ['genres', 'stats'],
@@ -351,63 +348,15 @@ export default function SingleSongMetadataEditForm({ song, onDirtyChange }: Sing
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [handleKeyDown]);
 
-  const handleExport = useCallback(async () => {
-    setIsExporting(true);
-    setExportMsg('');
-    setExportIsError(false);
-    try {
-      const f = latestRef.current;
-      const genres = reassembleGenres(f.stage, f.setField, f.locationNz, f.listening, f.styles);
-      const key = formatKeyField(f.keyRoot, f.keyMinor);
-      const updated = await updateSongMetadata(f.id!, {
-        artist: f.artist || undefined,
-        title: f.title || undefined,
-        genres,
-        grouping: f.grouping,
-        bpm: f.bpm ?? undefined,
-        keyCamelot: musicalKeyToCamelot(key) ?? undefined,
-        year: f.year ?? undefined,
-        rating: f.rating > 0 ? f.rating : undefined,
-      });
-      patchSongsCache(updated);
-      dirtyRef.current = false;
-      onDirtyChange?.(false);
-      resetSnapshot(latestRef.current);
-      const result = await writeToAppleMusic(f.id!);
-      setIsExporting(false);
-      setExportMsg(result.message);
-      // Partial success (wrote to some targets but not all) still means the
-      // metadata was written — show as success, not error.
-      setExportIsError(false);
-    } catch {
-      setIsExporting(false);
-      setExportMsg('Write to Apple Music failed');
-      setExportIsError(true);
-    }
-  }, [patchSongsCache, onDirtyChange]);
-
-  const statusMode: 'idle' | 'saving' | 'exporting' | 'save-result' | 'export-result' = (() => {
-    if (isExporting) return 'exporting';
+  const statusMode: 'idle' | 'saving' | 'save-result' = (() => {
     if (saveMutation.isPending || isDirty) return 'saving';
     if (saveMsg) return 'save-result';
-    if (exportMsg) return 'export-result';
     return 'idle';
   })();
 
-  const statusText = statusMode === 'exporting'
-    ? 'Writing metadata to Apple Music library…'
-    : statusMode === 'saving'
-      ? 'Saving changes…'
-      : statusMode === 'save-result'
-        ? saveMsg
-        : statusMode === 'export-result'
-          ? exportMsg
-          : '';
-
-  const statusIsError = (statusMode === 'save-result' && saveIsError)
-    || (statusMode === 'export-result' && exportIsError);
-
-  const statusSpinner = statusMode === 'saving' || statusMode === 'exporting';
+  const statusText = statusMode === 'saving' ? 'Saving changes…' : saveMsg;
+  const statusIsError = statusMode === 'save-result' && saveIsError;
+  const statusSpinner = statusMode === 'saving';
 
   return (
     <Box className="SingleSongMetadataEditForm">
@@ -627,13 +576,7 @@ export default function SingleSongMetadataEditForm({ song, onDirtyChange }: Sing
           </>
         )}
 
-        <Box className="SingleSongMetadataEditForm-export">
-          <span
-            className={`SingleSongMetadataEditForm-pill SingleSongMetadataEditForm-pill--action${isExporting ? ' SingleSongMetadataEditForm-pill--disabled' : ''}`}
-            onClick={isExporting ? undefined : handleExport}
-          >
-            Save to Apple Music
-          </span>
+        <Box className="SingleSongMetadataEditForm-save-status">
           <span className={`SingleSongMetadataEditForm-status${
             statusSpinner
               ? ' SingleSongMetadataEditForm-status--visible'
@@ -660,6 +603,16 @@ export default function SingleSongMetadataEditForm({ song, onDirtyChange }: Sing
                     <span className="SingleSongMetadataEditForm-history-source">
                       {entry.sourceType}
                     </span>
+                    {entry.exportSessions && entry.exportSessions.length > 0 && (
+                      <span className="SingleSongMetadataEditForm-history-exported">
+                        exported to Apple Music
+                        {entry.exportSessions.map((session) => (
+                          <span key={session._id} className="SingleSongMetadataEditForm-history-exported-date">
+                            {session.startedAt ? new Date(session.startedAt).toLocaleString() : 'unknown time'}
+                          </span>
+                        ))}
+                      </span>
+                    )}
                     {entry.diff.length > 0 && (
                       <span className="SingleSongMetadataEditForm-history-diffs">
                         {entry.diff.map((d) => (

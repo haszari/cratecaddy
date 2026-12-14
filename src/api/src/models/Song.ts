@@ -1,5 +1,6 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document, Types } from 'mongoose';
 import { normalizeArtistTitle, normalizeGenres } from '../services/songService.js';
+import { EDITABLE_FIELDS, HistoryContext, recordHistoryEntry, snapshotFromSong } from '../services/historyService.js';
 
 export type SourceFormat = 'aiff' | 'wav' | 'alac' | 'aac' | 'mp3' | 'applemusicstream';
 
@@ -35,6 +36,21 @@ export interface ISong extends Document {
   appleMusicIds: string[];        // All known Apple Music persistent IDs from import sources.
                                   // Used for cross-source matching.
   sources: ISource[];
+  lastEditedAt?: Date; // Last change to an editable field
+  importedFromAppleMusicAt?: Date; // Last import that took editable values from Apple Music
+  exportedToAppleMusicAt?: Date; // Last complete, verified export to Apple Music
+  lastExportSessionId?: Types.ObjectId;
+  lastExportAttemptAt?: Date;
+  lastExportOutcome?: 'ok' | 'failed' | 'skipped';
+  lastExportErrorCode?:
+    | 'noAppleMusicId'
+    | 'trackNotFound'
+    | 'timeout'
+    | 'musicUnavailable'
+    | 'permissionDenied'
+    | 'writeFailed'
+    | 'verificationFailed';
+  lastExportErrorMessage?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -147,6 +163,41 @@ const songSchema = new Schema<ISong>(
       type: [sourceSchema],
       default: [],
     },
+    lastEditedAt: {
+      type: Date,
+      index: true,
+    },
+    importedFromAppleMusicAt: {
+      type: Date,
+    },
+    exportedToAppleMusicAt: {
+      type: Date,
+    },
+    lastExportSessionId: {
+      type: Schema.Types.ObjectId,
+    },
+    lastExportAttemptAt: {
+      type: Date,
+    },
+    lastExportOutcome: {
+      type: String,
+      enum: ['ok', 'failed', 'skipped'],
+    },
+    lastExportErrorCode: {
+      type: String,
+      enum: [
+        'noAppleMusicId',
+        'trackNotFound',
+        'timeout',
+        'musicUnavailable',
+        'permissionDenied',
+        'writeFailed',
+        'verificationFailed',
+      ],
+    },
+    lastExportErrorMessage: {
+      type: String,
+    },
   },
   {
     timestamps: true,
@@ -169,6 +220,34 @@ songSchema.pre('validate', function(next) {
   }
 
   next();
+});
+
+interface SongLocals {
+  history?: HistoryContext;
+  historyChanged?: boolean;
+}
+
+songSchema.pre('save', function (next) {
+  const doc = this as ISong & { $locals: SongLocals };
+  doc.$locals.history ??= { sourceType: 'manual' };
+
+  const editableChanged = doc.isNew
+    || EDITABLE_FIELDS.some((field) => doc.isModified(field));
+  const favouriteChanged = doc.isModified('favorite');
+
+  doc.$locals.historyChanged = editableChanged || favouriteChanged;
+
+  if (editableChanged && !doc.$locals.history.skipLastEditedAt) {
+    doc.lastEditedAt = new Date();
+  }
+
+  next();
+});
+
+songSchema.post('save', async function (doc: ISong) {
+  const locals = (doc as unknown as { $locals: SongLocals }).$locals;
+  if (!locals.historyChanged) return;
+  await recordHistoryEntry(doc._id, snapshotFromSong(doc), locals.history);
 });
 
 export const Song = mongoose.model<ISong>('Song', songSchema);

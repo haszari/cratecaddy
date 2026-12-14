@@ -99,6 +99,8 @@ API:
 - [ ] `curl -s 'localhost:5326/api/songs?limit=1'` → one song plus a plausible `total`
 - [ ] `curl -s localhost:5326/api/songs/stats/genres` → non-empty list
 - [ ] Filter response matches expectations: `?genre.all=House` returns fewer songs than no filter; `?bpm.gte=120&bpm.lte=140` keeps unrated-BPM songs
+- [ ] `curl -s localhost:5326/api/exports/status` → `state: idle`, `pendingCount` and `unexportableCount` present
+- [ ] `curl -s 'localhost:5326/api/exports/pending?limit=5'` → dirty Songs only, each with a `delta`
 
 UI (`http://localhost:5325`):
 
@@ -112,7 +114,9 @@ UI (`http://localhost:5325`):
 - [ ] Favourited page lists only hearts
 - [ ] Edit mode: arrow keys move selection; change BPM, styles, grouping; reload → changes persisted
 - [ ] History panel shows the new entry with a diff
-- [ ] Only if using a disposable track: write back to Apple Music, then check the track in Music.app
+- [ ] Edit a Song; Home header → **Bulk export to Apple Music** shows it under Needs export with the expected field delta and Apple Music copies in the row detail
+- [ ] Only with a disposable track: start the export, confirm progress/status and that Music.app has the new values; confirm Export history lists the session and the Song leaves Pending
+- [ ] Edit a Song, run an import, confirm the edit survives (dirty Song keeps editable values) and `importedFromAppleMusicAt` does not advance
 
 ## 2. App — production appliance
 
@@ -131,6 +135,11 @@ curl -s localhost:5225/api/version
 - [ ] `cratecaddy logs` has no new errors from the checks
 - [ ] `cratecaddy publish` reaches the same publish prompt (needs the checkout)
 - [ ] Move or rename the checkout, `cratecaddy publish` fails with the source-not-found message; `cratecaddy publish --source <path>` works again
+- [ ] `cratecaddy schedule-apple-import status` → on/off plus the last run, or "No runs recorded yet"
+- [ ] `cratecaddy schedule-apple-import on` → verification export succeeds under launchd, the agent is loaded, `status` shows on
+- [ ] `cratecaddy schedule-apple-import run-now` → terminal shows the export path, track count, import progress and the import summary; the log contains the same; `status` shows the last run
+- [ ] `cratecaddy schedule-apple-import off` → agent removed, `status` shows off; `~/Library/LaunchAgents/com.cratecaddy.apple-import.plist` is gone
+- [ ] `~/.cratecaddy/apple-import.log` has a line explaining any Music launch; `log show --predicate 'process == "logger"'` (or Console.app) shows `cratecaddy` entries
 
 ## 3. Static site — local, before publishing
 
@@ -197,5 +206,5 @@ cratecaddy publish --publish-to-github
 ## Not covered
 
 - No automated browser E2E tests. The parity check covers query semantics only.
-- Apple Music write-back is manual and mutates real metadata; only test with a disposable track.
+- Bulk export mutates real Apple Music metadata; only test with a disposable track. The verifier only reads the library when checking the export file.
 - Import scripts are not smoke-tested here; re-importing is idempotent but slow.

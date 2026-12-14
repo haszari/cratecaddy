@@ -8,6 +8,7 @@ import {
 } from '../helpers/apiParams.js';
 import { IHistorySnapshot } from '../models/History.js';
 import { ISong } from '../models/Song.js';
+import { ExportSession } from '../models/ExportSession.js';
 
 function extractFilterParams(query: Record<string, unknown>): ApiFilterParams {
   const filters: ApiFilterParams = {};
@@ -163,43 +164,6 @@ export class SongController {
     }
   }
 
-  async writeToAppleMusic(req: Request, res: Response) {
-    try {
-      const result = await songService.writeToAppleMusic(req.params.id);
-      if (result.success) {
-        res.json(result);
-      } else {
-        // Partial success (wrote to some targets but not all) is still a success
-        // from the user's perspective — the metadata was written. Log the failure
-        // but return 200 so the UI shows the message rather than a generic error.
-        console.error(`[writeToAppleMusic] partial failure for ${req.params.id}: ${result.message}`);
-        res.json(result);
-      }
-    } catch (error) {
-      console.error(`[writeToAppleMusic] 500 for ${req.params.id}:`, error);
-      res.status(500).json({ error: 'Failed to write to Apple Music' });
-    }
-  }
-
-  async writeToAppleMusicBatch(req: Request, res: Response) {
-    try {
-      const { ids } = req.body as { ids: string[] };
-      if (!Array.isArray(ids) || ids.length === 0) {
-        res.status(400).json({ error: 'ids array is required' });
-        return;
-      }
-      const result = await songService.writeToAppleMusicBatch(ids);
-      const failures = result.results.filter(r => !r.success);
-      if (failures.length > 0) {
-        console.error(`[writeToAppleMusicBatch] ${failures.length}/${ids.length} failed:`, failures.map(f => `${f.id}: ${f.message}`).join('; '));
-      }
-      res.json(result);
-    } catch (error) {
-      console.error(`[writeToAppleMusicBatch] 500:`, error);
-      res.status(500).json({ error: 'Failed to write to Apple Music' });
-    }
-  }
-
   async getHistory(req: Request, res: Response) {
     try {
       const history = await songService.getHistory(req.params.id);
@@ -210,6 +174,16 @@ export class SongController {
       ];
 
       type SnapshotDiff = { field: string; value: string | string[] };
+
+      const exportSessionIds = [...new Set(
+        history.flatMap((entry) => (entry.exportSessionIds ?? []).map(String)),
+      )];
+      const exportSessions = exportSessionIds.length > 0
+        ? await ExportSession.find({ _id: { $in: exportSessionIds } }).select({ startedAt: 1 })
+        : [];
+      const exportSessionById = new Map(
+        exportSessions.map((session) => [String(session._id), session.startedAt]),
+      );
 
       const withDiffs = history.map((entry, i) => {
         const obj = entry.toObject();
@@ -228,7 +202,10 @@ export class SongController {
             }
           }
         }
-        return { ...obj, diff: diffs };
+        const exportedTo = ((obj.exportSessionIds ?? []) as unknown[])
+          .map((id: unknown) => ({ _id: String(id), startedAt: exportSessionById.get(String(id)) }))
+          .filter((session: { startedAt?: Date }) => session.startedAt !== undefined);
+        return { ...obj, diff: diffs, exportSessions: exportedTo };
       });
 
       res.json(withDiffs);

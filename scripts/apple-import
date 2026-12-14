@@ -1,0 +1,240 @@
+#!/bin/bash
+# Scheduled Apple Music import.
+#
+# Read the Music app library as XML, validate it, then run the normal importer.
+# Logs every step to the appliance log and to Console.app through logger(1).
+# Never notifies. The lock is shared with the API's bulk export.
+#
+# Installed at ~/.cratecaddy/bin/apple-import for the daily prod job.
+# Run from the checkout for dev testing:
+#   ./scripts/apple-import --verify   read + validate only
+#   ./scripts/apple-import --dev      read the library, then import into dev
+# The checkout form refuses to import prod.
+
+set -uo pipefail
+
+BIN_DIR="$(cd -P "$(dirname "$0")" && pwd)"
+INSTALL_ROOT="$(dirname "$BIN_DIR")"
+
+# Installed runtime: ~/.cratecaddy/bin/apple-import. Checkout: <repo>/scripts/apple-import.
+# The checkout form exists so the job can be exercised against dev without installing.
+IS_CHECKOUT=0
+if [ -d "$INSTALL_ROOT/src/api" ] && [ -f "$INSTALL_ROOT/scripts/prod/cratecaddy" ]; then
+  IS_CHECKOUT=1
+  CLI="$INSTALL_ROOT/scripts/prod/cratecaddy"
+else
+  CLI="$INSTALL_ROOT/bin/cratecaddy"
+fi
+
+CONFIG="$INSTALL_ROOT/config.env"
+[ -f "$CONFIG" ] && . "$CONFIG"
+
+API_PORT="${API_PORT:-5225}"
+LOG_FILE="${APPLE_IMPORT_LOG:-$INSTALL_ROOT/apple-import.log}"
+STATE_FILE="$INSTALL_ROOT/apple-import-state.json"
+LOCK_FILE="${CRATECADDY_JOB_LOCK:-$HOME/.cratecaddy/apple-jobs.lock}"
+IMPORT_DIR="$INSTALL_ROOT/imports"
+LIBRARY_FILE="$IMPORT_DIR/apple-music-library.xml"
+LIBRARY_SCRIPT="$BIN_DIR/apple-library-xml.applescript"
+[ -f "$LIBRARY_SCRIPT" ] || LIBRARY_SCRIPT="$INSTALL_ROOT/macos/apple-library-xml.applescript"
+KEEP_LIBRARY_FILES="${APPLE_IMPORT_KEEP:-7}"
+WAIT_MINUTES="${APPLE_IMPORT_WAIT_MINUTES:-15}"
+
+VERIFY_ONLY=0
+DEFAULT_IMPORT_ENV="prod"
+[ "$IS_CHECKOUT" = 1 ] && DEFAULT_IMPORT_ENV="dev"
+IMPORT_ENV="$DEFAULT_IMPORT_ENV"
+for arg in "$@"; do
+  case "$arg" in
+    --verify) VERIFY_ONLY=1 ;;
+    --dev) IMPORT_ENV="dev" ;;
+    --prod) IMPORT_ENV="prod" ;;
+  esac
+done
+
+if [ "$IS_CHECKOUT" = 1 ] && [ "$IMPORT_ENV" = "prod" ] && [ "$VERIFY_ONLY" = 0 ]; then
+  echo "ERROR: the checkout job only imports dev. Use the installed runtime for prod." >&2
+  exit 1
+fi
+
+mkdir -p "$IMPORT_DIR" "$(dirname "$LOCK_FILE")"
+STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+LOCK_OWNED=0
+TMP="$IMPORT_DIR/.apple-music-library.$$.xml"
+IMPORT_TMP="$INSTALL_ROOT/.apple-import-output.$$"
+
+timestamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+log() {
+  local line
+  line="$(date '+%Y-%m-%d %H:%M:%S') [apple-import] $*"
+  printf '%s\n' "$line" >> "$LOG_FILE"
+  # Under launchd stdout is the same log file; only echo for a terminal.
+  [ -t 1 ] && printf '%s\n' "$line"
+  /usr/bin/logger -t cratecaddy "$*" 2>/dev/null || true
+}
+
+write_state() {
+  local status="$1" phase="$2" imported="${3:-0}" updated="${4:-0}" errors="${5:-0}" message="${6:-}" finished=""
+  [ "$status" != "running" ] && finished="$(timestamp)"
+  message="$(printf '%s' "$message" | tr -d '"' | tr -d '\\' | tr '\n\r' ' ')"
+  printf '{"lastRun":"%s","updatedAt":"%s","finishedAt":"%s","status":"%s","phase":"%s","imported":%s,"updated":%s,"errors":%s,"message":"%s"}\n' \
+    "$STARTED_AT" "$(timestamp)" "$finished" "$status" "$phase" "$imported" "$updated" "$errors" "$message" \
+    > "$STATE_FILE.tmp"
+  mv "$STATE_FILE.tmp" "$STATE_FILE"
+}
+
+lock_pid() {
+  [ -f "$LOCK_FILE" ] || return 0
+  /usr/bin/sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$LOCK_FILE" | /usr/bin/head -1
+}
+
+lock_job() {
+  [ -f "$LOCK_FILE" ] || return 0
+  /usr/bin/sed -n 's/.*"job":"\([^"]*\)".*/\1/p' "$LOCK_FILE" | /usr/bin/head -1
+}
+
+cleanup() {
+  if [ "$LOCK_OWNED" = 1 ]; then
+    local pid
+    pid="$(lock_pid)"
+    [ "$pid" = "$$" ] && rm -f "$LOCK_FILE"
+  fi
+  rm -f "$TMP" "$IMPORT_TMP" "$STATE_FILE.tmp"
+}
+trap cleanup EXIT
+
+wait_for_other_job() {
+  [ -f "$LOCK_FILE" ] || return 0
+
+  local pid job waited=0
+  pid="$(lock_pid)"
+  job="$(lock_job)"
+
+  if [ -z "$pid" ] || ! kill -0 "$pid" 2>/dev/null; then
+    log "Clearing stale Apple job lock"
+    rm -f "$LOCK_FILE"
+    return 0
+  fi
+
+  log "Apple Music is busy with an ${job:-unknown} job (pid $pid); waiting up to ${WAIT_MINUTES}m"
+  while [ -f "$LOCK_FILE" ] && [ "$waited" -lt $((WAIT_MINUTES * 60)) ]; do
+    sleep 15
+    waited=$((waited + 15))
+  done
+
+  if [ -f "$LOCK_FILE" ]; then
+    log "Still busy after ${WAIT_MINUTES}m; skipping this run"
+    return 2
+  fi
+  return 0
+}
+
+acquire_lock() {
+  local payload
+  payload="$(printf '{"job":"import","pid":%s,"startedAt":"%s"}' "$$" "$(timestamp)")"
+  if ( set -o noclobber; printf '%s' "$payload" > "$LOCK_FILE" ) 2>/dev/null; then
+    LOCK_OWNED=1
+    return 0
+  fi
+  return 1
+}
+
+fail() {
+  local message="$1"
+  log "FAILED: $message"
+  write_state "failed" "done" 0 0 0 "$message"
+  exit 1
+}
+
+write_state "running" "reading"
+log "Library XML: $LIBRARY_FILE"
+log "Log: $LOG_FILE"
+
+wait_for_other_job
+WAIT_STATUS=$?
+if [ "$WAIT_STATUS" -eq 2 ]; then
+  write_state "skipped" "done" 0 0 0 "Apple Music was busy with another job"
+  exit 0
+fi
+
+if ! acquire_lock; then
+  log "Another Apple job took the lock; skipping this run"
+  write_state "skipped" "done" 0 0 0 "Another Apple job took the lock"
+  exit 0
+fi
+
+if [ ! -f "$LIBRARY_SCRIPT" ]; then
+  fail "Library XML script missing: $LIBRARY_SCRIPT"
+fi
+
+if ! /usr/bin/pgrep -x Music >/dev/null; then
+  log "Music was not running; launching it for the export"
+fi
+
+log "Reading the Apple Music library as XML (this can take a few seconds)"
+if ! /usr/bin/osascript "$LIBRARY_SCRIPT" "$TMP" >> "$LOG_FILE" 2>&1; then
+  fail "Music could not export the library"
+fi
+
+if [ ! -s "$TMP" ]; then
+  fail "Export produced an empty file"
+fi
+
+PLIST_DATE="$(/usr/bin/plutil -extract Date raw -o - "$TMP" 2>/dev/null || true)"
+if [ -z "$PLIST_DATE" ]; then
+  fail "Export is not a readable property list"
+fi
+
+DATE_EPOCH="$(/bin/date -j -u -f "%Y-%m-%dT%H:%M:%SZ" "$PLIST_DATE" +%s 2>/dev/null || echo 0)"
+NOW_EPOCH="$(/bin/date +%s)"
+AGE=$((NOW_EPOCH - DATE_EPOCH))
+if [ "$DATE_EPOCH" -eq 0 ] || [ "$AGE" -gt 900 ] || [ "$AGE" -lt -900 ]; then
+  fail "Export is not fresh (${PLIST_DATE})"
+fi
+
+TRACKS="$(/usr/bin/grep -c '<key>Persistent ID</key>' "$TMP" || true)"
+if [ "${TRACKS:-0}" -eq 0 ]; then
+  fail "Export contains no tracks"
+fi
+
+mv "$TMP" "$LIBRARY_FILE"
+cp "$LIBRARY_FILE" "$IMPORT_DIR/apple-music-library-$(date +%Y%m%d-%H%M%S).xml"
+log "Library XML ready: ${TRACKS} tracks -> $LIBRARY_FILE"
+
+# Keep a short history of exports for debugging.
+ls -1t "$IMPORT_DIR"/apple-music-library-*.xml 2>/dev/null \
+  | tail -n +$((KEEP_LIBRARY_FILES + 1)) \
+  | while IFS= read -r old; do rm -f "$old"; done
+
+if [ "$VERIFY_ONLY" = 1 ]; then
+  log "Verification complete: ${TRACKS} tracks in $LIBRARY_FILE; no import performed"
+  write_state "verified" "library-ready" 0 0 0 "Verification export only"
+  exit 0
+fi
+
+write_state "running" "importing"
+log "Importing $LIBRARY_FILE into $IMPORT_ENV. This can take several minutes; progress appears below."
+if [ -t 1 ]; then
+  "$CLI" import-file "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1 | /usr/bin/tee "$IMPORT_TMP" | /usr/bin/tee -a "$LOG_FILE"
+else
+  "$CLI" import-file "$IMPORT_ENV" apple "$LIBRARY_FILE" 2>&1 | /usr/bin/tee "$IMPORT_TMP" | /usr/bin/tee -a "$LOG_FILE" >/dev/null
+fi
+IMPORT_STATUS=${PIPESTATUS[0]}
+IMPORT_OUTPUT="$(/bin/cat "$IMPORT_TMP" 2>/dev/null || true)"
+rm -f "$IMPORT_TMP"
+
+IMPORTED="$(printf '%s\n' "$IMPORT_OUTPUT" | /usr/bin/awk '/^  Imported:/{print $2; exit}')"
+UPDATED="$(printf '%s\n' "$IMPORT_OUTPUT" | /usr/bin/awk '/^  Updated:/{print $2; exit}')"
+ERRORS="$(printf '%s\n' "$IMPORT_OUTPUT" | /usr/bin/awk '/^  Errors:/{print $2; exit}')"
+
+if [ "$IMPORT_STATUS" -ne 0 ]; then
+  log "Import failed with status $IMPORT_STATUS"
+  write_state "failed" "done" "${IMPORTED:-0}" "${UPDATED:-0}" "${ERRORS:-0}" "Import failed"
+  exit 1
+fi
+
+log "Import complete: imported ${IMPORTED:-0}, updated ${UPDATED:-0}, errors ${ERRORS:-0}"
+log "Log: $LOG_FILE"
+log "State: $STATE_FILE"
+write_state "ok" "done" "${IMPORTED:-0}" "${UPDATED:-0}" "${ERRORS:-0}" "Import complete"

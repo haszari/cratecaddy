@@ -4,3 +4,9 @@ src/data/
 *.tsbuildinfo
 
 node_modules/
+
+# Local scheduled-import output when the job runs from the checkout
+/imports/
+/apple-import.log
+/apple-import-state.json
+/.apple-import-output.*

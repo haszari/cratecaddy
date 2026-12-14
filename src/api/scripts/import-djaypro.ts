@@ -23,7 +23,7 @@
  *   csvPath - Path to CSV file (optional, defaults to ../../data/dJayPro.csv)
  * 
  * Usage:
- *   npm run import:djaypro [path/to/dJayPro.csv]
+ *   npm run import:djaypro-file [path/to/dJayPro.csv]
  * 
  * CSV Format:
  *   Title, Artist, Album, Time, BPM, Key, URL

@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { useDebouncedValue } from '@mantine/hooks';
 import { TextInput } from '@mantine/core';
 import './FilterBar.scss';
-import { X, House, Pencil, ArrowLeft, Heart, Search, ChevronDown, ChevronUp } from 'lucide-react';
+import { X, House, Pencil, ArrowLeft, Heart, Search, ChevronDown, ChevronUp, Upload } from 'lucide-react';
 import ShuffleControl from './ShuffleControl';
 import TempoRangeControl from './TempoRangeControl';
 import StarRatingFilter from './StarRatingFilter';
@@ -38,6 +38,8 @@ export interface FilterBarProps {
   onShuffleReseed?: () => void;
   editHref?: string;
   doneHref?: string;
+  /** Home header link to the bulk export page. */
+  bulkExportHref?: string;
   readOnly?: boolean;
   favouriteMode?: 'filter' | 'nav' | 'indicator';
   /** Where the filled heart leads to switch favourites off (indicator mode). */
@@ -52,7 +54,7 @@ export default function FilterBar({
   onRemoveExclude, onBpmChange, onRatingChange,
   onMusicalKeyChange, onYearChange, onOwnershipChange,
   shuffleActive, onShuffleToggle, onShuffleReseed,
-  editHref, doneHref, readOnly,
+  editHref, doneHref, bulkExportHref, readOnly,
   favouriteMode = 'filter', favouriteHref,
   search, onSearchChange,
 }: FilterBarProps) {
@@ -131,6 +133,11 @@ export default function FilterBar({
         <Link to="/" className="iconButton" title="Home">
           <House size={20} />
         </Link>
+        {bulkExportHref && (
+          <Link to={bulkExportHref} className="iconButton" title="Bulk export to Apple Music">
+            <Upload size={20} />
+          </Link>
+        )}
         {editHref && (
           <Link to={editHref} className="iconButton" title="Edit metadata">
             <Pencil size={20} />

@@ -4,6 +4,7 @@ import { EditLinksProvider } from './editLinksContext';
 import VersionStatus from './VersionStatus';
 import EditMetadata from '../pages/EditMetadata';
 import Favourited from '../pages/Favourited';
+import BulkExport from '../pages/BulkExport';
 
 /**
  * API-backed shell: full app, including the write surface.
@@ -18,6 +19,7 @@ export default function ApiApp() {
           extraRoutes={[
             { path: '/favourited', element: <Favourited /> },
             { path: '/edit-metadata', element: <EditMetadata /> },
+            { path: '/bulk-export-to-apple-music', element: <BulkExport /> },
           ]}
         />
         <VersionStatus />

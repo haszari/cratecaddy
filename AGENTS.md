@@ -10,6 +10,7 @@ Music metadata explorer with genre tag clouds. Two independent packages under `s
   - `src/ui/src/data/` — data sources: `client.ts` (API), `snapshotClient.ts` (Snapshot), swapped via the `@data` alias
 - `snapshot.config.json` — Snapshot filter (default: grouping contains `DJing`)
 - `scripts/publish-static-site.sh` — snapshot, build and publish the static site to GitHub Pages; needs the checkout
+- `scripts/apple-import` — scheduled Apple Music import job (reads the library as XML, then imports); `macos/com.cratecaddy.apple-import.plist` and `macos/apple-library-xml.applescript` are its installed pieces
 - `cratecaddy publish` — the installed CLI delegates to that script, using `SOURCE_DIR` recorded at install (or `--source`). Publishing needs the checkout; the appliance only holds the built API
 - `cratecaddy rebuild-prod` — build from the checkout, install and restart in one step (also resolves `SOURCE_DIR`)
 - `cratecaddy install` — copies the built runtime; the installed copy cannot install itself, so run it from the checkout or pass `--source`
@@ -28,9 +29,9 @@ Music metadata explorer with genre tag clouds. Two independent packages under `s
 |---------|---------|------|
 | api | `npm run dev` | `tsx watch src/server.ts` |
 | api | `npm run build` | `tsc` (compiles to `dist/`) |
-| api | `npm run import:applemusic <path>` | Needs MongoDB running; filters to songs with "DJing"/"Listening" grouping |
-| api | `npm run import:rekordbox <path>` | Experimental, includes musical key |
-| api | `npm run import:djaypro <path>` | Experimental, includes musical key |
+| api | `npm run import:apple-music-file <path>` | Low-level dev import of an Apple Music XML; used by the CLI and scheduled job |
+| api | `npm run import:rekordbox-file <path>` | Low-level experimental Rekordbox import, includes musical key |
+| api | `npm run import:djaypro-file <path>` | Low-level dev djay Pro CSV import |
 | api | `npm run inspect:library <cmd>` | Library checks: `count`, `sample`, `with-key`, `sources`, `duplicates`, `search:term` |
 | api | `npm run snapshot` | Writes `src/ui/public/data/snapshot-<sha8>.json`; needs MongoDB. See `snapshot.config.json` |
 | api | `npm run check:static-site-matches-app` | Checks the static site and the app return the same songs for a query matrix; needs MongoDB with data |
@@ -47,8 +48,11 @@ Music metadata explorer with genre tag clouds. Two independent packages under `s
 
 - Browse queries are server-side: `buildSongFilter` + `pagination` + `shuffleHash` behind `GET /api/songs` and `GET /api/songs/stats/genres`. The UI keeps filter state in URL search params and calls the API through `@data`.
 - Two filter implementations exist on purpose (ADR-0014): Mongo (`buildSongFilter`) for the API and pure JS (`songQuery`) for the static site build. New filters must be added to both and to the parity matrix.
-- API routes: `GET /health` (end-to-end: database state, song count, newest `updatedAt`), `GET /api/songs`, `GET /api/songs/stats/genres`, CRUD by `:id`
-- Song model has a Mongoose **pre-save hook** that auto-normalizes `artistTitleNormalized` and `genres` — relevant when writing import scripts
+- API routes: `GET /health` (end-to-end: database state, song count, newest `updatedAt`), `GET /api/songs`, `GET /api/songs/stats/genres`, CRUD by `:id`, and `/api/exports/*` (status, start, stop, pending, sessions)
+- Song model has a **pre-save hook** that auto-normalizes `artistTitleNormalized`/`genres` and stamps `lastEditedAt`, plus a **post-save hook** that writes History. Every metadata write gets a revision; sync-only updates do not.
+- Dirty is derived: `lastEditedAt > max(importedFromAppleMusicAt, exportedToAppleMusicAt)`. There is no stored flag. Imports preserve editable fields on dirty Songs and never advance `importedFromAppleMusicAt` without taking Apple values.
+- History is append-only. Successful exports add the session ID to the captured revision's `exportSessionIds`; they do not duplicate snapshots.
+- Apple Music export lives in `src/api/src/services/appleMusicExport.ts`: static AppleScript fed by argv, all `appleMusicIds`, every field written (empty clears), read-back verification. One Apple job at a time via `~/.cratecaddy/apple-jobs.lock`.
 - Merge logic in `songService.upsertSongWithMerge` matches on normalized artist+title+duration (±2s tolerance)
 - `src/ui/.env` sets `VITE_API_URL` and `UI_PORT`; `.env` is committed
 - `src/.env` (root) — API port, MongoDB URI (loaded by API at runtime)
@@ -66,8 +70,7 @@ Music metadata explorer with genre tag clouds. Two independent packages under `s
 - Shared files under `src/api/src/helpers/` are compiled by both tsconfigs: use `import type` for types (UI has `verbatimModuleSyntax`) and keep `.js` extensions on relative imports
 - Genre page URLs use `+` for AND (genre.all) and `,` for OR (genre.any): e.g. `/genre/Techno+Minimal` or `/genre/Techno,Deep`
 - Pills render orange for AND mode, sage green for OR mode
-- API runs on host (not in Docker) — `osascript` only exists on macOS; this is
-  required for the write-to-apple-music endpoint
+- API runs on host (not in Docker) — `osascript` only exists on macOS; required for Apple Music export
 
 ## Future scope
 

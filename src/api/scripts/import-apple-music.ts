@@ -11,7 +11,7 @@
  *   xmlPath - Path to Library.xml file (optional, defaults to ../../data/Library.xml)
  * 
  * Usage:
- *   npm run import:applemusic [path/to/Library.xml]
+ *   npm run import:apple-music-file [path/to/Library.xml]
  * 
  * Filter:
  *   Only imports songs with "DJing" or "Listening" in the Grouping field,
@@ -100,8 +100,14 @@ const importSongs = async (xmlPath: string) => {
     let filtered = 0;
     let filteredVideos = 0;
     let errors = 0;
+    let processed = 0;
 
     for (const trackId of trackIds) {
+      processed++;
+      if (trackIds.length > 1000 && processed % 1000 === 0) {
+        console.log(`  Progress: ${processed}/${trackIds.length} tracks read`);
+      }
+
       const trackData = tracksDict[trackId];
 
       if (!trackData || typeof trackData !== 'object') {
@@ -153,7 +159,7 @@ const importSongs = async (xmlPath: string) => {
       else if (disliked) favorite = 'disliked';
 
       try {
-        const existing = await songService.findMatchingSong(artist, name, totalTime);
+        const existing = await songService.findMatchingSong(artist, name, totalTime, persistentId);
         const isNew = !existing;
 
         await songService.updateWithHistory(

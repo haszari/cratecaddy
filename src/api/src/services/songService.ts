@@ -1,5 +1,7 @@
 import { Song, ISong, ISource, SourceFormat } from '../models/Song.js';
-import { HistoryEntry, IHistoryEntry, IHistorySnapshot } from '../models/History.js';
+import { HistoryEntry, IHistoryEntry } from '../models/History.js';
+import { isDirty } from '../helpers/dirty.js';
+import { HistoryContext } from './historyService.js';
 import { buildSongFilter } from '../helpers/buildSongFilter.js';
 import { ApiFilterParams, ApiPaginationParams } from '../helpers/apiParams.js';
 import { parsePagination } from '../helpers/pagination.js';
@@ -58,9 +60,17 @@ function mergeField<T>(
 ): void {
   if (incoming === undefined) return;
   if (current === undefined) { set(incoming); return; }
-  if (current !== incoming && incomingDate && existingDate) {
-    if (incomingDate > existingDate) set(incoming);
-  }
+  if (current === incoming) return;
+  // Without an incoming date there is no evidence the import is newer.
+  if (!incomingDate) return;
+  // A first observation with a date is the only baseline we have.
+  if (!existingDate || incomingDate > existingDate) set(incoming);
+}
+
+function setHistoryContext(song: ISong, context: HistoryContext): void {
+  const doc = song as ISong & { $locals: { history?: HistoryContext } };
+  doc.$locals ??= {} as { history?: HistoryContext };
+  doc.$locals.history = context;
 }
 
 function formatRank(format?: SourceFormat): number {
@@ -169,7 +179,7 @@ export class SongService {
       importMeta?: Record<string, unknown>;
     }
   ): Promise<ISong> {
-    const existing = await this.findMatchingSong(artist, title, duration);
+    const existing = await this.findMatchingSong(artist, title, duration, source.appleMusicId);
 
     if (existing) {
       const existingSources = [...(existing.sources || [])];
@@ -180,6 +190,13 @@ export class SongService {
         }
         return false;
       });
+
+      // Baseline must exclude the incoming source, otherwise it can never win.
+      const existingDate = getMostRecentSourceDate(
+        existingIndex >= 0
+          ? existingSources.filter((_, index) => index !== existingIndex)
+          : existingSources,
+      );
 
       const importMetaDate = source.importMeta?.dateModified;
       const incomingDate = importMetaDate instanceof Date ? importMetaDate : undefined;
@@ -203,7 +220,10 @@ export class SongService {
       const song = await Song.findById(existing._id);
       if (!song) throw new Error(`Failed to find song with id ${existing._id}`);
 
-      // Multi-value fields: union merge
+      const songIsDirty = isDirty(song);
+      const importedAt = new Date();
+
+      // Multi-value fields: union merge, always additive and lossless.
       if (songData.genres !== undefined) {
         song.genres = unionMerge(song.genres, songData.genres);
       }
@@ -211,19 +231,22 @@ export class SongService {
         song.grouping = unionMerge(song.grouping, songData.grouping);
       }
 
+      // Favourite always comes from Apple Music.
       if (songData.favorite !== undefined) {
         song.favorite = songData.favorite;
       }
 
-      // Single-value fields: existing holds; incoming fills nulls;
-      // if both non-null and differ, most-recent dateModified wins
-      const existingDate = getMostRecentSourceDate(existingSources);
-
-      mergeField(song.bpm, songData.bpm, (v) => { song.bpm = v; }, incomingDate, existingDate);
-      mergeField(song.keyCamelot, songData.keyCamelot, (v) => { song.keyCamelot = v; }, incomingDate, existingDate);
-      mergeField(song.rating, songData.rating, (v) => { song.rating = v; }, incomingDate, existingDate);
-      mergeField(song.year, songData.year, (v) => { song.year = v; }, incomingDate, existingDate);
+      // Album is not editable in CrateCaddy, so it always follows Apple.
       mergeField(song.album, songData.album, (v) => { song.album = v; }, incomingDate, existingDate);
+
+      // Single-value editable fields only follow Apple when the Song has no unsynced edits.
+      if (!songIsDirty) {
+        mergeField(song.bpm, songData.bpm, (v) => { song.bpm = v; }, incomingDate, existingDate);
+        mergeField(song.keyCamelot, songData.keyCamelot, (v) => { song.keyCamelot = v; }, incomingDate, existingDate);
+        mergeField(song.rating, songData.rating, (v) => { song.rating = v; }, incomingDate, existingDate);
+        mergeField(song.year, songData.year, (v) => { song.year = v; }, incomingDate, existingDate);
+        song.importedFromAppleMusicAt = importedAt;
+      }
 
       // appleMusicIds: accumulate
       if (source.appleMusicId) {
@@ -251,13 +274,17 @@ export class SongService {
 
       song.sources = existingSources;
 
-      const saved = await song.save();
+      setHistoryContext(song, {
+        sourceType: source.sourceType,
+        importMeta: source.importMeta,
+        dateEdited: importedAt,
+        skipLastEditedAt: !songIsDirty,
+      });
 
-      await this.pushHistory(saved, source.sourceType, source.importMeta);
-
-      return saved;
+      return await song.save();
     }
 
+    const importedAt = new Date();
     const newSong = new Song({
       artist,
       title,
@@ -272,6 +299,7 @@ export class SongService {
       favorite: songData.favorite,
       canonicalAppleMusicId: songData.appleMusicId || source.appleMusicId,
       appleMusicIds: source.appleMusicId ? [source.appleMusicId] : [],
+      importedFromAppleMusicAt: importedAt,
       sources: [{
         sourceType: source.sourceType,
         format: source.format,
@@ -283,11 +311,14 @@ export class SongService {
       }],
     });
 
-    const saved = await newSong.save();
+    setHistoryContext(newSong, {
+      sourceType: source.sourceType,
+      importMeta: source.importMeta,
+      dateEdited: importedAt,
+      skipLastEditedAt: true,
+    });
 
-    await this.pushHistory(saved, source.sourceType, source.importMeta);
-
-    return saved;
+    return await newSong.save();
   }
 
   async updateSongMetadata(
@@ -318,37 +349,12 @@ export class SongService {
     if (songData.year !== undefined) song.year = songData.year;
     if (songData.favorite !== undefined) song.favorite = songData.favorite;
 
-    const saved = await song.save();
-    await this.pushHistory(saved, sourceType || 'manual');
-    return saved;
+    setHistoryContext(song, { sourceType: sourceType || 'manual' });
+    return await song.save();
   }
 
   async getHistory(songId: string): Promise<IHistoryEntry[]> {
     return await HistoryEntry.find({ songId }).sort({ dateEdited: -1 });
-  }
-
-  async writeToAppleMusic(songId: string): Promise<{ success: boolean; message: string }> {
-    const song = await Song.findById(songId);
-    if (!song) {
-      console.error(`[writeToAppleMusic] Song not found: ${songId}`);
-      return { success: false, message: 'Song not found' };
-    }
-
-    const { writeToAppleMusic: runWrite } = await import('./appleMusicWrite.js');
-    const result = await runWrite(song);
-    if (!result.success) {
-      console.error(`[writeToAppleMusic] ${song.artist} - ${song.title}: ${result.message}`);
-    }
-    return result;
-  }
-
-  async writeToAppleMusicBatch(ids: string[]): Promise<{ results: { id: string; success: boolean; message: string }[] }> {
-    const results: { id: string; success: boolean; message: string }[] = [];
-    for (const id of ids) {
-      const result = await this.writeToAppleMusic(id);
-      results.push({ id, ...result });
-    }
-    return { results };
   }
 
   async createSong(data: Partial<ISong>): Promise<ISong> {
@@ -357,7 +363,10 @@ export class SongService {
   }
 
   async updateSong(id: string, data: Partial<ISong>): Promise<ISong | null> {
-    return await Song.findByIdAndUpdate(id, data, { new: true });
+    const song = await Song.findById(id);
+    if (!song) return null;
+    song.set(data);
+    return await song.save();
   }
 
   async deleteSong(id: string): Promise<ISong | null> {
@@ -451,55 +460,6 @@ export class SongService {
 
     const result = await Song.aggregate(pipeline);
     return result;
-  }
-
-  private async pushHistory(
-    song: ISong,
-    sourceType: 'applemusic' | 'rekordbox' | 'djaypro' | 'manual',
-    importMeta?: Record<string, unknown>,
-  ): Promise<void> {
-    const snapshot: IHistorySnapshot = {
-      title: song.title,
-      artist: song.artist,
-      genres: song.genres,
-      grouping: song.grouping,
-      bpm: song.bpm,
-      keyCamelot: song.keyCamelot,
-      rating: song.rating,
-      year: song.year,
-      favorite: song.favorite,
-    };
-
-    const lastEntry = await HistoryEntry.findOne({ songId: song._id })
-      .sort({ dateEdited: -1 });
-
-    if (lastEntry) {
-      const snapFields: (keyof IHistorySnapshot)[] = [
-        'title', 'artist', 'genres', 'grouping',
-        'bpm', 'keyCamelot', 'rating', 'year', 'favorite',
-      ];
-      const same = snapFields.every(
-        f => JSON.stringify(lastEntry.snapshot[f]) === JSON.stringify(snapshot[f]),
-      );
-      if (same) return;
-
-      const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000);
-      if (lastEntry.sourceType === sourceType && lastEntry.dateEdited > fiveMinAgo) {
-        lastEntry.snapshot = snapshot;
-        lastEntry.dateEdited = new Date();
-        await lastEntry.save();
-        return;
-      }
-    }
-
-    await HistoryEntry.create({
-      songId: song._id,
-      dateEdited: new Date(),
-      sourceType,
-      entryType: lastEntry ? 'update' : 'create',
-      snapshot,
-      ...(importMeta ? { importMeta } : {}),
-    });
   }
 }
 

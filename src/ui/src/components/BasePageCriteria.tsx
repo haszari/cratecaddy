@@ -19,7 +19,7 @@ export default function BasePageCriteria({
   return (
     <div className="PageCriteria">
       {hasArtists && artists.map((a) => (
-        <span key={a} className="GenreTag GenreTag-heading PageCriteria-artist">
+        <span key={a} className="GenreTag GenreTag-heading PageTitle-text">
           {a}
         </span>
       ))}
